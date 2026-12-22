@@ -14,7 +14,7 @@ export async function api(path: string, body?: unknown, method = 'GET'): Promise
     },
     body: body ? JSON.stringify(body) : undefined,
   })
-  // 容错：若不是 JSON 就退回到文本，避免 500 时丢失服务器信息
+  // Fall back to text when the body is not JSON, so a 500 keeps the server's message
   const text = await res.text()
   let data: { error?: string } = {}
   try {

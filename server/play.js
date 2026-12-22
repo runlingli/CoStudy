@@ -11,7 +11,7 @@ import {
 
 export const playRouter = express.Router()
 
-const ORDER = ['C', 'B', 'A', 'S'] // 越后越好
+const ORDER = ['C', 'B', 'A', 'S'] // later is better
 const worse = (a, b) => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b)
 
 function rolesOf(partnership) {
@@ -32,7 +32,7 @@ function roleFor(session, partnership, userId) {
   return userId === r.narrator ? 'narrator' : 'selector'
 }
 
-// ============ A 发起邀请：建对局 → invited，等 B 接受 ============
+// ============ A sends an invite: create the session as invited, wait for B ============
 playRouter.post('/pieces/:id/play', auth, async (req, res, next) => {
   try {
     const modeInput = req.body?.mode
@@ -54,15 +54,15 @@ playRouter.post('/pieces/:id/play', auth, async (req, res, next) => {
     if (!pr || pr.state === 'locked')
       return res.status(403).json({ error: '请先学完前面的部分' })
 
-    await ensureParsed(piece) // 邀请时就把这一节解析好（更快开场）
+    await ensureParsed(piece) // Parse the section at invite time so the game starts faster
 
-    // 复用：① 同 piece + 同玩法 + 还在 invited 阶段的，幂等返回
+    // Reuse: (1) same piece, same mode and still invited returns the same session (idempotent)
     let s = db
       .prepare(
         "SELECT * FROM play_sessions WHERE partnership_id=? AND piece_id=? AND mode=? AND status='invited' ORDER BY id DESC LIMIT 1",
       )
       .get(p.id, piece.id, mode)
-    // ② 若有 playing 会话：只在双方最近都还在线时复用；否则视为废弃
+    // (2) A playing session is reused only if both sides were online recently; otherwise treat it as abandoned
     if (!s) {
       const playing = db
         .prepare(
@@ -82,7 +82,7 @@ playRouter.post('/pieces/:id/play', auth, async (req, res, next) => {
         if (seen(p.user_a) && seen(p.user_b)) {
           s = playing
         } else {
-          // 双方至少一方早就离开，把这个僵尸 session 标记为废弃
+          // At least one side left long ago; mark this zombie session abandoned
           db.prepare(
             "UPDATE play_sessions SET status='finished', result_json=? WHERE id=?",
           ).run(
@@ -111,10 +111,10 @@ playRouter.post('/pieces/:id/play', auth, async (req, res, next) => {
   }
 })
 
-// 每道题预算 60 秒；accept 时按总题数算出本局总倒计时
+// 60 seconds per question; on accept the total countdown is set from the question count
 const SECONDS_PER_QUESTION = 60
 
-// ============ B 接受邀请 → playing ============
+// ============ B accepts the invite → playing ============
 playRouter.post('/play/:sid/accept', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
@@ -125,7 +125,7 @@ playRouter.post('/play/:sid/accept', auth, (req, res) => {
     return res.status(400).json({ error: '对局状态不可接受' })
   if (s.invited_by === req.userId)
     return res.status(400).json({ error: '邀请发起方无需接受，等对方' })
-  // 进 playing 时定截止时间
+  // Set the deadline when entering playing
   const full = fullQuestions(s.piece_id)
   const deadlineMs = Date.now() + full.length * SECONDS_PER_QUESTION * 1000
   db.prepare(
@@ -134,15 +134,15 @@ playRouter.post('/play/:sid/accept', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 离开对局（导航走 / 关页面时主动调）；双方都走了就立刻关房
+// Leave the session (called on navigation or page close); if both have left, close the room right away
 playRouter.post('/play/:sid/leave', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
-  if (!s) return res.json({ ok: true }) // 已经没了也算成功
+  if (!s) return res.json({ ok: true }) // Already gone counts as success
   const p = myPartnership(req.userId)
   if (!p || s.partnership_id !== p.id) return res.json({ ok: true })
-  // 删掉自己的在场记录
+  // Remove my presence record
   db.prepare('DELETE FROM session_presence WHERE session_id=? AND user_id=?').run(s.id, req.userId)
-  // 只关 playing 状态的；invited 让发起方/对方按自己的撤销/拒绝流程走
+  // Only close playing sessions; invited ones follow the withdraw or decline flow
   if (s.status === 'playing') {
     const peerId = req.userId === p.user_a ? p.user_b : p.user_a
     const peerSeen = db
@@ -167,7 +167,7 @@ playRouter.post('/play/:sid/leave', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 邀请方撤回（或被邀请方拒绝）
+// The inviter withdraws (or the invitee declines)
 playRouter.post('/play/:sid/cancel', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
@@ -180,21 +180,21 @@ playRouter.post('/play/:sid/cancel', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 是否在线：peer 最近一次拉 /play 的时间在 PRESENCE_WINDOW 内
+// Online means the peer polled /play within PRESENCE_WINDOW
 const PRESENCE_WINDOW_MS = 8000
 
-// ============ 对局状态（轮询，按角色裁剪） ============
+// ============ Session state (polled, trimmed by role) ============
 playRouter.get('/play/:sid', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
   const p = myPartnership(req.userId)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
-  // 心跳：标记我"在线"
+  // Heartbeat: mark me online
   db.prepare(
     'INSERT OR REPLACE INTO session_presence(session_id,user_id,last_seen) VALUES(?,?,?)',
   ).run(s.id, req.userId, now())
-  // 超时自动结算
+  // Settle automatically on timeout
   s = autoFinalizeIfTimedOut(s, p)
   const role = roleFor(s, p, req.userId)
   const piece = db
@@ -203,8 +203,8 @@ playRouter.get('/play/:sid', auth, (req, res) => {
   const r = rolesOf(p)
   const peerId = req.userId === p.user_a ? p.user_b : p.user_a
   const peerName = uname(peerId)
-  const canSeeContent = true // 两边都看得到原文
-  // 搭档心跳：最近 8 秒内见过算在线
+  const canSeeContent = true // Both sides can see the source text
+  // Partner heartbeat: seen within the last 8 seconds counts as online
   const peerSeen = db
     .prepare('SELECT last_seen FROM session_presence WHERE session_id=? AND user_id=?')
     .get(s.id, peerId)?.last_seen
@@ -268,7 +268,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
         secondCorrect: second?.correct === 1,
       }
     }
-    // 第一人答错时，把错误选项告诉双方，以便前端划掉它
+    // When the first player misses, tell both sides the wrong option so the frontend can strike it out
     let firstChoice = null
     if (s.buzz_wrong && !s.cur_revealed) {
       const fa = db
@@ -307,7 +307,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
   }
 
   if (s.mode === 'asymmetric_choice') {
-    // 一题一揭：A 看题干 + 选 A/B/C/D（盲选，依赖搭档报选项）；B 看选项不作答
+    // One question at a time: A sees the stem and picks A/B/C/D blind (relying on the partner reading the options); B sees the options and does not answer
     const q = full[s.cur_q] || {}
     const myAns = db
       .prepare(
@@ -338,7 +338,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
       },
       curQ: s.cur_q,
       total,
-      // 看题的人（narrator）才作答；他盲选 ABCD，看选项的（selector）只给搭档报选项
+      // Only the reader (narrator) answers, picking ABCD blind; the one who sees the options (selector) only reads them to the partner
       iAnswer: role === 'narrator' && !s.cur_revealed,
       question:
         role === 'narrator' ? { stem: q.stem } : { options: q.options },
@@ -360,7 +360,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
   const peerCount = db
     .prepare('SELECT COUNT(*) n FROM play_answers WHERE session_id=? AND user_id=?')
     .get(s.id, peerId).n
-  // 搭档已经答错的题 → 把那个错误选项告诉我（划掉它）。正确选项不能露馅。
+  // If the partner already missed this question, tell me the wrong option (to strike it). Never leak the correct one.
   const peerWrongRows = db
     .prepare(
       'SELECT q_index, choice FROM play_answers WHERE session_id=? AND user_id=? AND correct=0',
@@ -391,7 +391,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
   })
 })
 
-// ============ 作答 ============
+// ============ Answer ============
 playRouter.post('/play/:sid/answer', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
@@ -413,7 +413,7 @@ playRouter.post('/play/:sid/answer', auth, (req, res) => {
     const correct = full[s.cur_q].answer === choice ? 1 : 0
 
     if (!s.buzz_uid) {
-      // 点选项即抢答：原子占位，防止双方同时提交
+      // Clicking an option is a buzz: atomic claim so both sides cannot submit at once
       const claim = db.prepare(
         'UPDATE play_sessions SET buzz_uid=? WHERE id=? AND buzz_uid IS NULL'
       ).run(req.userId, s.id)
@@ -429,7 +429,7 @@ playRouter.post('/play/:sid/answer', auth, (req, res) => {
       return res.json({ ok: true })
     }
 
-    // 补救机会：第一人答错，第二人来
+    // Second chance: the first player missed, the second one answers
     if (Number(s.buzz_uid) !== req.userId && s.buzz_wrong) {
       db.prepare(
         'INSERT OR REPLACE INTO play_answers(session_id,user_id,q_index,choice,correct) VALUES(?,?,?,?,?)',
@@ -460,7 +460,7 @@ playRouter.post('/play/:sid/answer', auth, (req, res) => {
     return res.json({ ok: true })
   }
 
-  // co_choice：保持原行为
+  // co_choice: keep the original behavior
   const { qIndex, choice } = req.body || {}
   if (qIndex == null || qIndex < 0 || qIndex >= full.length || choice == null)
     return res.status(400).json({ error: '参数错误' })
@@ -471,7 +471,7 @@ playRouter.post('/play/:sid/answer', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// ============ 下一题（不对称 / 抢答 专用） ============
+// ============ Next question (asymmetric and buzzer only) ============
 playRouter.post('/play/:sid/next', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
@@ -485,16 +485,16 @@ playRouter.post('/play/:sid/next', auth, (req, res) => {
     return res.status(400).json({ error: '当前题尚未揭晓或已超时' })
   const full = fullQuestions(s.piece_id)
 
-  // 抢答模式：双方各自确认，两人都点了才推进
+  // Buzzer mode: both confirm; advance only after both have clicked
   if (s.mode === 'buzzer') {
     if (!s.next_uid) {
       db.prepare('UPDATE play_sessions SET next_uid=? WHERE id=?').run(req.userId, s.id)
       return res.json({ waiting: true })
     }
     if (s.next_uid && Number(s.next_uid) === req.userId) {
-      return res.json({ waiting: true }) // 幂等：已确认，等搭档
+      return res.json({ waiting: true }) // Idempotent: already confirmed, waiting for the partner
     }
-    // 两人都确认，继续往下推进
+    // Both confirmed; move on
   }
 
   const nextIdx = s.cur_q + 1
@@ -536,7 +536,7 @@ function finalizeAsymmetric(s, p) {
   const r = rolesOf(p)
   const full = fullQuestions(s.piece_id)
   const total = full.length
-  // 看题的 narrator 是作答方
+  // The reading narrator is the one who answers
   const nar = scoreUser(s.id, r.narrator, total)
   const pct = nar.pct
   const grade = pct >= 90 ? 'S' : pct >= 70 ? 'A' : pct >= 50 ? 'B' : 'C'
@@ -550,7 +550,7 @@ function finalizeAsymmetric(s, p) {
     message: `你们配合答对 ${nar.correct}/${total}（看题的人盲选 ABCD，看选项的人报答案）`,
     reveal: buildReveal(s.id, full),
   }
-  // 积分奖励：100 基础 + 10 × 正确数
+  // Points reward: 100 base + 10 × correct answers
   const pointsAwarded = 100 + 10 * nar.correct
   result.pointsAwarded = pointsAwarded
   result.points = addPoints(p.id, pointsAwarded)
@@ -594,7 +594,7 @@ function finalizeBuzzer(s, p) {
   return result
 }
 
-// 超时自动结算：到点后任意一次 GET / 动作都会触发这里
+// Settle on timeout: once the deadline passes, any GET or action triggers this
 function autoFinalizeIfTimedOut(s, p) {
   if (s.status !== 'playing' || !s.deadline_at) return s
   if (new Date(s.deadline_at).getTime() > Date.now()) return s
@@ -651,14 +651,14 @@ function autoFinalizeIfTimedOut(s, p) {
       reveal: buildReveal(s.id, full),
     }
   }
-  // 失败：不解锁下一节、不奖励积分
+  // Failed: do not unlock the next section and give no points
   db.prepare(
     "UPDATE play_sessions SET status='finished', result_json=? WHERE id=?",
   ).run(JSON.stringify(result), s.id)
   return db.prepare('SELECT * FROM play_sessions WHERE id=?').get(s.id)
 }
 
-// ============ 结算（co_choice 专用） ============
+// ============ Results (co_choice only) ============
 playRouter.post('/play/:sid/finish', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
@@ -709,7 +709,7 @@ playRouter.post('/play/:sid/finish', auth, (req, res) => {
         : `分差 ${gap}，配合默契，继续保持`,
     reveal: buildReveal(s.id, full),
   }
-  // 积分奖励：100 基础 + 5 × 双方正确总和
+  // Points reward: 100 base + 5 × both players' correct answers
   const pointsAwarded = 100 + 5 * (a.correct + b.correct)
   result.pointsAwarded = pointsAwarded
   result.points = addPoints(p.id, pointsAwarded)

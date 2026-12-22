@@ -314,7 +314,7 @@ export default function Material() {
                       </div>
                     </div>
 
-                    {/* 进行中可续上 */}
+                    {/* An in-progress session can be resumed */}
                     {pc.pending_resume && !pc.pending_invite && (
                       <Link
                         to={`/play/${pc.pending_resume.session_id}`}
@@ -333,7 +333,7 @@ export default function Material() {
                       </Link>
                     )}
 
-                    {/* 待办行：邀请 / 跳过 */}
+                    {/* Pending row: invite / skip */}
                     {pc.pending_invite && (
                       <div className="mt-2 flex items-center justify-between gap-2 border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
                         {pc.pending_invite.from_me ? (
@@ -402,7 +402,7 @@ export default function Material() {
                       </div>
                     )}
 
-                    {/* 展开：选玩法（仅在已出题后） */}
+                    {/* Expanded: pick a game mode (only after questions exist) */}
                     {open && pc.parse_status === 'parsed' && (
                       <div className="mt-3 space-y-2 border-t border-neutral-200 pt-3">
                         <div className="text-xs text-neutral-500">

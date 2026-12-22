@@ -14,7 +14,7 @@ export default function Partner({
   const [myCode, setMyCode] = useState('')
   const [err, setErr] = useState('')
 
-  // 已发起但搭档还没接受时，轮询直到绑定成功
+  // After sending an invite, poll until the partner accepts and the pair is bound
   useEffect(() => {
     api('/me')
       .then((d) => {
@@ -59,7 +59,7 @@ export default function Partner({
   }
 
   async function switchAccount() {
-    // 如果有 pending 邀请先取消，避免账号留着脏数据
+    // Cancel any pending invite first so the account is not left with stale data
     if (myCode) {
       try {
         await api('/partner/cancel', {})
@@ -95,7 +95,7 @@ export default function Partner({
               try {
                 await api('/partner/cancel', {})
               } catch {
-                /* 没有 pending 也无所谓，回退即可 */
+                /* No pending invite is fine; just go back */
               }
               setMyCode('')
             }}

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-// 真实 db 默认在 server/data/costudy.db；测试时设 COSTUDY_DB 指到别处
+// The real db defaults to server/data/costudy.db; tests point COSTUDY_DB elsewhere
 const dbPath =
   process.env.COSTUDY_DB || join(here, 'data', 'costudy.db')
 mkdirSync(dirname(dbPath), { recursive: true })
@@ -137,9 +137,9 @@ CREATE TABLE IF NOT EXISTS jump_requests (
 );
 `)
 
-// 兼容旧 db：给已有表加新列（demo 级 migration）
+// Keep old dbs working: add new columns to existing tables (demo-level migration)
 function tryExec(sql) {
-  try { db.exec(sql) } catch { /* 列已存在 */ }
+  try { db.exec(sql) } catch { /* column already exists */ }
 }
 tryExec('ALTER TABLE play_sessions ADD COLUMN round_shuffle TEXT')
 tryExec('ALTER TABLE partnerships ADD COLUMN points INTEGER NOT NULL DEFAULT 1000')

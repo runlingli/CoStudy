@@ -17,7 +17,7 @@ export default function Play() {
   const [prevView, setPrevView] = useState<number | null>(null)
 
 
-  // 本地秒表，每秒滴答（仅用于显示；服务器是权威的）
+  // Local stopwatch ticking every second (display only; the server is authoritative)
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(t)
@@ -43,7 +43,7 @@ export default function Play() {
       .catch((e) => setErr((e as Error).message))
   }, [sid])
 
-  // 启动轮询：每 1.5s 拉一次，直到 finished
+  // Start polling every 1.5 s until the session is finished
   useEffect(() => {
     stoppedRef.current = false
     poll()
@@ -53,9 +53,9 @@ export default function Play() {
     return () => clearInterval(t)
   }, [poll])
 
-  // 离开对局（路由切走/关页面/退出登录）主动告知后端；双方都走 → 立刻关房
+  // Tell the backend when leaving the session (route change, page close, logout); if both leave, close the room right away
   useEffect(() => {
-    // 挂载时把 token "冻结"，即便后面 clearToken() 了 leave 也能带着原 token 发
+    // Freeze the token at mount so leave can still send it after clearToken()
     const token = getToken()
     const leave = () => {
       if (!sid || !token) return
@@ -176,7 +176,7 @@ export default function Play() {
         ——等 TA 回来再继续；要走的话直接点顶部回首页。
       </div>
     ) : null
-  // 倒计时（仅 playing 时有意义）
+  // Countdown (only meaningful while playing)
   const deadlineMs = st.deadline_at ? new Date(st.deadline_at).getTime() : 0
   const secondsLeft = Math.max(0, Math.floor((deadlineMs - nowMs) / 1000))
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
@@ -200,7 +200,7 @@ export default function Play() {
     </div>
   )
 
-  // ============ 结算 ============
+  // ============ Results ============
   if (st.status === 'finished') {
     const r = st.result
     const mid = st.piece?.material_id
@@ -301,7 +301,7 @@ export default function Play() {
     )
   }
 
-  // ============ 邀请中 ============
+  // ============ Inviting ============
   if (st.status === 'invited') {
     return (
       <div>
@@ -356,7 +356,7 @@ export default function Play() {
     )
   }
 
-  // 左侧"原网页/原文"面板：iframe 优先，否则文本，否则占位
+  // Left "source page / text" panel: iframe first, then text, then a placeholder
   const sourcePanel = (
     <div className="md:col-span-7">
       {st.piece?.source_url ? (
@@ -395,7 +395,7 @@ export default function Play() {
     </div>
   )
 
-  // ============ 进行中 · 不对称（一题一揭，看题者盲选 ABCD） ============
+  // ============ Playing · asymmetric (one question at a time, the reader picks ABCD blind) ============
   if (st.mode === 'asymmetric_choice') {
     const isHistory = prevView !== null
     const displayIdx = isHistory ? prevView! : st.curQ
@@ -525,16 +525,16 @@ export default function Play() {
     )
   }
 
-  // ============ 进行中 · 抢答 ============
+  // ============ Playing · buzzer ============
   if (st.mode === 'buzzer') {
     const q = st.question || {}
     const LABELS = ['A', 'B', 'C', 'D']
     const reveal = st.reveal
-    // 第一人答错的选项索引（题目还没揭晓时，用来划掉）
+    // Index of the option the first player got wrong (struck out before the reveal)
     const wrongChoice: number | null =
       !st.revealed && st.buzzWrong ? (st.firstChoice ?? null) : null
 
-    // 状态提示
+    // Status hint
     let statusMsg = '点击任意选项抢答'
     if (st.revealed) {
       if (reveal?.firstCorrect)
@@ -553,7 +553,7 @@ export default function Play() {
       statusMsg = `${st.buzzName} 答错了，轮到你补救！`
     }
 
-    // 每个选项的样式
+    // Style for each option
     const optionClass = (oi: number): string => {
       if (st.revealed && reveal) {
         if (oi === reveal.answer)
@@ -589,7 +589,7 @@ export default function Play() {
               {(q.options || []).map((o: string, oi: number) => {
                 const isStruck = oi === wrongChoice
                 const isRevealed = st.revealed
-                // 已揭晓或是被划掉的选项：用 div 展示
+                // Revealed or struck-out options render as a div
                 if (isRevealed || isStruck) {
                   return (
                     <div
@@ -601,9 +601,9 @@ export default function Play() {
                     </div>
                   )
                 }
-                // 未揭晓：可点击按钮
-                // 三种情况不让点：① 正在提交 ② 我已抢答且答错（用完唯一一次）
-                // ③ 搭档已抢但还没揭晓（轮到 TA 答，我别插队）
+                // Not revealed yet: clickable buttons
+                // Disabled in three cases: (1) a submit is in flight (2) I already buzzed and missed (my one try is used)
+                // (3) the partner buzzed and the answer is not revealed yet (their turn, do not cut in)
                 const lockedOut =
                   buzzerPending !== null ||
                   (st.iAmBuzzer && st.buzzWrong) ||
@@ -644,7 +644,7 @@ export default function Play() {
     )
   }
 
-  // ============ 进行中 · 共答选择题 ============
+  // ============ Playing · shared multiple choice ============
   const qs: any[] = st.questions || []
   const mineDone = st.myAnswered?.length || 0
   const canFinish = mineDone >= st.total && st.peerAnsweredCount >= st.total
@@ -667,7 +667,7 @@ export default function Play() {
         <div className="md:col-span-3 max-h-[80vh] overflow-auto border border-neutral-300 p-3">
           <ul className="space-y-3">
             {qs.map((q, i) => {
-              const peerWrong = st.peerWrongs?.[i] // 搭档在这题选错的那个选项
+              const peerWrong = st.peerWrongs?.[i] // The option the partner got wrong on this question
               return (
                 <li key={i} className="border border-neutral-200 p-3 text-sm">
                   <div className="mb-2">

@@ -29,7 +29,7 @@ export interface Me {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-// 短促两声提示音；浏览器禁止自动播放时静默失败
+// Two short beeps; fails silently when the browser blocks autoplay
 function playInviteBeep() {
   try {
     const AC =
@@ -57,7 +57,7 @@ function playInviteBeep() {
   }
 }
 
-// 全局邀请通知：右下角浮动，直到接受/拒绝/稍后
+// Global invite notice: floats bottom right until accepted, declined or snoozed
 function InviteBanner() {
   const nav = useNavigate()
   const [incoming, setIncoming] = useState<any[]>([])
@@ -76,7 +76,7 @@ function InviteBanner() {
     return () => clearInterval(t)
   }, [poll])
 
-  // 检测到新邀请就响一下
+  // Beep once when a new invite shows up
   useEffect(() => {
     for (const inv of incoming) {
       if (!seenRef.current.has(inv.session_id)) {
@@ -158,7 +158,7 @@ function Shell({ me, reload }: { me: Me; reload: () => void }) {
           <button
             className="ml-3 text-neutral-500 underline"
             onClick={async () => {
-              // 先告诉服务端关闭所有 playing 对局 + 让 token 失效
+              // Tell the server first: close all playing sessions and invalidate the token
               try {
                 await api('/logout', {})
               } catch {
