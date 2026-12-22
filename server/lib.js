@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { db } from './db.js'
+import { safeFetchText } from './safe-fetch.js'
 
 export const now = () => new Date().toISOString()
 
@@ -19,7 +20,7 @@ export function myPartnership(userId) {
     .get(userId, userId)
 }
 
-// 积分：增加并返回新值
+// Points: add and return the new total
 export function addPoints(partnershipId, delta) {
   db.prepare('UPDATE partnerships SET points = points + ? WHERE id=?').run(
     delta,
@@ -36,40 +37,29 @@ export function getPoints(partnershipId) {
   )
 }
 
-// 抓单页正文（用于链接型 component 懒解析时取本节内容）
+// Fetch the body text of one page (used when a link component is lazily parsed for this section)
 export async function fetchSectionText(url) {
-  try {
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), 8000)
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (CoStudy/0.1)',
-        Accept: 'text/html,*/*',
-      },
-      signal: ac.signal,
-    })
-    clearTimeout(timer)
-    if (!res.ok) return ''
-    const html = (await res.text()).slice(0, 1_500_000)
-    // 去掉脚本/样式/导航/页头/页脚，再优先取 <article>/<main>
-    const cleaned = html
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-      .replace(/<header[\s\S]*?<\/header>/gi, '')
-      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
-    const m = cleaned.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i)
-    const body = m ? m[2] : cleaned
-    return body
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  } catch {
-    return ''
-  }
+  const r = await safeFetchText(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (CoStudy/0.1)', Accept: 'text/html,*/*' },
+  })
+  if (!r.ok) return ''
+  const html = r.text
+  // Drop scripts, styles, nav, header and footer, then prefer <article>/<main>
+  const cleaned = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, '')
+    .replace(/<header[\s\S]*?<\/header>/gi, '')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+  const m = cleaned.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i)
+  const body = m ? m[2] : cleaned
+  return body
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
-// stub 出题（兜底）：题数按内容字数算（≈100 字/题，3~20 题）
+// Stub questions (fallback): count scales with content length (about 100 characters per question, 3 to 20)
 export function makeQuestions(componentTitle, contentText = '') {
   const len = (contentText || '').length
   const count = Math.max(4, Math.min(20, Math.ceil(len / 100)))
@@ -80,7 +70,7 @@ export function makeQuestions(componentTitle, contentText = '') {
   }))
 }
 
-// 校验 AI 返回的题目 JSON，只保留结构合法的
+// Validate the question JSON the AI returns and keep only well-formed items
 function validateAiQuestions(arr) {
   if (!Array.isArray(arr)) return null
   const out = []
@@ -110,7 +100,7 @@ function extractJsonArray(text) {
   return m ? m[0] : null
 }
 
-// 用本地 Claude Code（claude -p）出题。设 COSTUDY_AI=off 可关。
+// Generate questions with the local Claude Code CLI (claude -p). Set COSTUDY_AI=off to disable.
 export async function generateQuestionsWithClaude(title, contentText, count) {
   if (process.env.COSTUDY_AI === 'off') return null
   if (!contentText || contentText.trim().length < 30) return null
@@ -156,7 +146,7 @@ JSON 结构示例：
         proc.kill('SIGTERM')
       } catch {}
     }, 180000)
-    // 用 Buffer 收集，最后再 toString —— 防止 UTF-8 多字节字符跨块被截
+    // Collect Buffers and call toString at the end, so multi-byte UTF-8 characters split across chunks stay intact
     proc.stdout.on('data', (d) => outChunks.push(d))
     proc.stderr.on('data', (d) => errChunks.push(d))
     proc.on('error', (e) => {
@@ -199,7 +189,7 @@ JSON 结构示例：
   })
 }
 
-// 等另一边正在跑的解析完成；超时报错让上层 4xx
+// Wait for the parse running elsewhere to finish; on timeout throw so the caller returns a 4xx
 async function waitForParsed(pieceId, timeoutMs = 120000) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -208,34 +198,34 @@ async function waitForParsed(pieceId, timeoutMs = 120000) {
       .get(pieceId)?.parse_status
     if (s === 'parsed') return
     if (s !== 'parsing')
-      throw new Error('解析状态异常') // 比如被 reset
+      throw new Error('解析状态异常') // for example after a reset
     await new Promise((r) => setTimeout(r, 500))
   }
   throw new Error('对方解析超时；请稍后重试')
 }
 
-// 懒解析：本 piece 第一次被学到时才（按需抓内容 + 深解析出题），返回题目数组
-// 并发安全：用 parse_status='parsing' 做原子认领，抢输的一方等结果，不会重复出题
+// Lazy parse: the first time a piece is studied, fetch content and generate questions on demand; returns the questions
+// Concurrency safe: parse_status='parsing' is an atomic claim; the loser waits for the result, so questions are never generated twice
 export async function ensureParsed(piece) {
-  // 链接 piece 还没抓过内容 → 现在抓（只在认领之后做才不重复抓；放后面）
+  // A link piece whose content was never fetched gets fetched now (only after the claim, so it is fetched once; see below)
   if (piece.parse_status === 'parsed') return loadQuestions(piece.id)
   if (piece.parse_status === 'parsing') {
     await waitForParsed(piece.id)
     return loadQuestions(piece.id)
   }
-  // 尝试原子认领：pending → parsing
+  // Try the atomic claim: pending → parsing
   const claim = db
     .prepare(
       "UPDATE pieces SET parse_status='parsing' WHERE id=? AND parse_status='pending'",
     )
     .run(piece.id)
   if (claim.changes !== 1) {
-    // 对方先一步认领；等结果
+    // The other side claimed first; wait for its result
     await waitForParsed(piece.id)
     return loadQuestions(piece.id)
   }
   try {
-    // 我认领成功，开始抓内容 + 跑 AI
+    // Claim won: fetch content and run the AI
     if (!piece.content_text && piece.source_url) {
       const text = await fetchSectionText(piece.source_url)
       if (text) {
@@ -268,7 +258,7 @@ export async function ensureParsed(piece) {
       piece.id,
     )
   } catch (e) {
-    // 出错时退回 pending，让下次重试不被卡住
+    // On error, return to pending so the next try is not stuck
     db.prepare("UPDATE pieces SET parse_status='pending' WHERE id=?").run(
       piece.id,
     )
@@ -284,7 +274,7 @@ function loadQuestions(pieceId) {
     .map((r) => JSON.parse(r.qjson))
 }
 
-// 完成或跳过一个 piece → 标记 + 解锁下一个
+// Complete or skip a piece: mark it and unlock the next
 export function completePiece(partnershipId, piece, asSkipped = false) {
   const state = asSkipped ? 'skipped' : 'done'
   db.prepare(

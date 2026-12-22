@@ -15,12 +15,13 @@ import {
   getPoints,
 } from './lib.js'
 import { playRouter } from './play.js'
+import { safeFetchText } from './safe-fetch.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const app = express()
 app.use(express.json({ limit: '2mb' }))
 
-// API 请求日志：method path → status (ms)
+// API request log: method path → status (ms)
 app.use('/api', (req, res, next) => {
   const t0 = Date.now()
   res.on('finish', () => {
@@ -35,22 +36,18 @@ function hash(pw, salt) {
   return scryptSync(pw, salt, 64).toString('hex')
 }
 
-// ---- 链接抓取：拿网页 HTML → 抽出 TOC 链接 / 标题 / 正文 ----
+// ---- Link fetching: get the page HTML, extract TOC links, headings and body text ----
 async function fetchLinkContent(url) {
   try {
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), 8000)
-    const res = await fetch(url, {
+    const r = await safeFetchText(url, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CoStudy/0.1',
         Accept: 'text/html,*/*',
       },
-      signal: ac.signal,
     })
-    clearTimeout(timer)
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` }
-    const html = (await res.text()).slice(0, 1_500_000)
+    if (!r.ok) return { ok: false, reason: r.reason }
+    const html = r.text
     const cleaned = html
       .replace(/<script[\s\S]*?<\/script>/gi, '')
       .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -72,7 +69,7 @@ async function fetchLinkContent(url) {
   }
 }
 
-// 抽出所有同源 <a> 的 {href,label}（按文档顺序、去重）
+// Extract every same-origin <a> as {href,label} (document order, deduplicated)
 function extractInternalLinks(html, baseUrl) {
   let baseHost
   try {
@@ -109,7 +106,7 @@ function extractInternalLinks(html, baseUrl) {
   return out
 }
 
-// 找"目录簇"：按路径首段分组，取最大的一组当 TOC
+// Find the "table of contents cluster": group by first path segment and take the largest group as the TOC
 function pickTocCluster(links) {
   const groups = new Map()
   for (const l of links) {
@@ -123,14 +120,14 @@ function pickTocCluster(links) {
   return best
 }
 
-// ---- "AI 粗分" stub：返回 chunks=[{title, pieces:[{title, source_url?, content_text?}]}] ----
+// ---- "AI rough split" stub: returns chunks=[{title, pieces:[{title, source_url?, content_text?}]}] ----
 function splitMaterial({ sourceType, sourceValue, fetched, materialTitle }) {
-  // 1) 链接 + TOC：按 URL 第二段（章名）分组成 chunks
+  // 1) Link with TOC: group into chunks by the second URL segment (chapter name)
   if (sourceType === 'link' && fetched?.links?.length) {
     const cluster = pickTocCluster(fetched.links)
     if (cluster.length >= 5) {
       const seenLabel = new Set()
-      const byChunk = new Map() // 保持首次出现顺序
+      const byChunk = new Map() // Keep first-seen order
       let total = 0
       for (const l of cluster) {
         if (seenLabel.has(l.label)) continue
@@ -157,7 +154,7 @@ function splitMaterial({ sourceType, sourceValue, fetched, materialTitle }) {
       return [...byChunk.entries()].map(([title, pieces]) => ({ title, pieces }))
     }
   }
-  // 2) 文本：Markdown 多级标题 → # 当 chunk，## 当 piece
+  // 2) Text: multi-level Markdown headings, # becomes a chunk and ## a piece
   if (sourceValue) {
     const lines = sourceValue.split(/\r?\n/)
     const heads = []
@@ -186,7 +183,7 @@ function splitMaterial({ sourceType, sourceValue, fetched, materialTitle }) {
       if (filtered.length) return filtered
     }
     if (heads.length >= 1) {
-      // 单级标题：每个标题 = piece，全放进一个默认 chunk
+      // Single-level headings: each heading is a piece, all in one default chunk
       const pieces = []
       for (let k = 0; k < heads.length; k++) {
         const h = heads[k]
@@ -197,7 +194,7 @@ function splitMaterial({ sourceType, sourceValue, fetched, materialTitle }) {
       }
       return [{ title: materialTitle, pieces }]
     }
-    // 无标题：按长度切
+    // No headings: split by length
     if (sourceValue.length > 200) {
       const n = Math.min(6, Math.max(2, Math.ceil(sourceValue.length / 1500)))
       const per = Math.ceil(sourceValue.length / n)
@@ -212,7 +209,7 @@ function splitMaterial({ sourceType, sourceValue, fetched, materialTitle }) {
       return [{ title: materialTitle, pieces }]
     }
   }
-  // 3) 兜底：单 chunk + 单 piece
+  // 3) Fallback: one chunk with one piece
   return [
     {
       title: materialTitle,
@@ -268,7 +265,7 @@ app.post('/api/login', (req, res) => {
   res.json({ token, username: u.username })
 })
 
-// 退出登录：把当前 token 作废，并关闭该用户搭档关系下所有 playing 对局
+// Logout: invalidate the current token and close every playing session in this user's partnership
 app.post('/api/logout', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (p && p.status === 'active') {
@@ -278,7 +275,7 @@ app.post('/api/logout', auth, (req, res) => {
       )
       .all(p.id)
     for (const s of playings) {
-      // 立刻清掉这个用户在该 session 的 presence，并把 session 标 abandoned
+      // Clear this user's presence in the session right away and mark the session abandoned
       db.prepare(
         'DELETE FROM session_presence WHERE session_id=? AND user_id=?',
       ).run(s.id, req.userId)
@@ -296,7 +293,7 @@ app.post('/api/logout', auth, (req, res) => {
       )
     }
   }
-  // 让 token 在服务端也立即失效
+  // Invalidate the token on the server immediately as well
   const t = (req.headers.authorization || '').replace('Bearer ', '')
   if (t) db.prepare('DELETE FROM tokens WHERE token=?').run(t)
   res.json({ ok: true })
@@ -335,7 +332,7 @@ app.post('/api/partner/create', auth, (req, res) => {
   res.json({ invite_code: code })
 })
 
-// 取消自己发起的、还在 pending 的邀请（被卡住的出口）
+// Cancel my own invite that is still pending (the way out when it gets stuck)
 app.post('/api/partner/cancel', auth, (req, res) => {
   const mine = myPartnership(req.userId)
   if (!mine || mine.status !== 'pending')
@@ -348,7 +345,7 @@ app.post('/api/partner/cancel', auth, (req, res) => {
 
 app.post('/api/partner/join', auth, (req, res) => {
   const { code } = req.body || {}
-  // 允许一种情况：我自己也只是 pending 的邀请 → 自动取消我的，去加入对方
+  // One case is allowed: my own invite is also only pending, so cancel mine and join theirs
   const mine = myPartnership(req.userId)
   if (mine && mine.status === 'pending' && mine.user_a === req.userId) {
     db.prepare('DELETE FROM partnerships WHERE id=?').run(mine.id)
@@ -368,7 +365,7 @@ app.post('/api/partner/join', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 待处理的对局邀请（全局通知用）：进来的 / 自己发出的
+// Pending game invites for the global notice: incoming and the ones I sent
 app.get('/api/invites', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p || p.status !== 'active')
@@ -435,7 +432,7 @@ app.post('/api/materials', auth, async (req, res, next) => {
       )
     const materialId = r.lastInsertRowid
 
-    // 链接型先抓首页拿 TOC；文本型直接用原文
+    // Links fetch the first page for the TOC; text uses the original content directly
     let fetched = null
     if (sourceType === 'link') {
       const got = await fetchLinkContent(sourceValue)
@@ -506,13 +503,13 @@ app.get('/api/materials/:id', auth, (req, res) => {
           'SELECT state FROM progress WHERE partnership_id=? AND piece_id=?',
         )
         .get(p.id, pc.id)
-      // 同伴关系下，此 piece 是否有待处理的对局邀请（来自我或对方）
+      // Whether this piece has a pending game invite in the partnership (from me or the partner)
       const invited = db
         .prepare(
           "SELECT id, invited_by, mode FROM play_sessions WHERE partnership_id=? AND piece_id=? AND status='invited' ORDER BY id DESC LIMIT 1",
         )
         .get(p.id, pc.id)
-      // 是否有"进行中"的对局可以续上（双方答完前任一方退出都能回来）
+      // Whether there is an in-progress session to resume (either side can come back if they left before both finished)
       const playing = db
         .prepare(
           "SELECT id, mode, deadline_at, cur_q, cur_revealed FROM play_sessions WHERE partnership_id=? AND piece_id=? AND status='playing' ORDER BY id DESC LIMIT 1",
@@ -520,7 +517,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
         .get(p.id, pc.id)
       let resume = null
       if (playing) {
-        // 若"双方都进入过对局又都过期了"才关闭——避免新邀请还没人拉就被误杀
+        // Close only when both sides entered the session and both expired, so a fresh invite nobody has opened is not killed by mistake
         const STALE_MS = 30000
         const lastSeen = (uid) =>
           db
@@ -532,7 +529,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
         const seenB = lastSeen(p.user_b)
         const isStale = (t) =>
           !t || Date.now() - new Date(t).getTime() >= STALE_MS
-        // 至少有一方曾进入过；并且两方都已过期/不在线 → 才视为双方离开
+        // At least one side entered at some point, and both are expired or offline, so treat it as both having left
         const bothOffline = (seenA || seenB) && isStale(seenA) && isStale(seenB)
         const dl = playing.deadline_at
           ? new Date(playing.deadline_at).getTime()
@@ -555,7 +552,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
             .prepare('SELECT COUNT(*) n FROM questions WHERE piece_id=?')
             .get(pc.id).n
           if (playing.mode === 'asymmetric_choice' || playing.mode === 'buzzer') {
-            // 同步推进：两人共享 cur_q；已完成题数 = cur_q（+1 如果当前题已揭晓）
+            // Advance in sync: both share cur_q; questions done = cur_q (+1 if the current one is revealed)
             const progress = playing.cur_q + (playing.cur_revealed ? 1 : 0)
             resume = {
               session_id: playing.id,
@@ -564,7 +561,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
               progress,
             }
           } else {
-            // co_choice：两人各自计数
+            // co_choice: each player counts separately
             const peerId = req.userId === p.user_a ? p.user_b : p.user_a
             const mineDone = db
               .prepare(
@@ -591,7 +588,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
           'SELECT requester_id FROM skip_requests WHERE partnership_id=? AND piece_id=?',
         )
         .get(p.id, pc.id)
-      // 历史进度：本对搭档在本节"曾经答过几道独立题"
+      // History: how many questions this pair has answered on this section before
       const totalQ = db
         .prepare('SELECT COUNT(*) n FROM questions WHERE piece_id=?')
         .get(pc.id).n
@@ -630,13 +627,13 @@ app.get('/api/materials/:id', auth, (req, res) => {
     ...c,
     pieces: pieces.filter((pc) => pc.chunk_id === c.id),
   }))
-  // 当前 available 的 seq（用于前端算"跳到这里"的成本）
+  // Seq that is currently available (the frontend uses it to price "jump here")
   const cur = db
     .prepare(
       "SELECT seq FROM pieces JOIN progress ON progress.piece_id = pieces.id WHERE progress.partnership_id=? AND progress.state='available' AND pieces.material_id=?",
     )
     .get(p.id, m.id)
-  // 任意时刻一对搭档只能有一个 pending jump
+  // A pair can have only one pending jump at a time
   const jump = db
     .prepare(
       'SELECT id, target_piece_id, requester_id, cost FROM jump_requests WHERE partnership_id=?',
@@ -665,7 +662,7 @@ app.get('/api/materials/:id', auth, (req, res) => {
   })
 })
 
-// 删除资料：级联清掉 pieces/questions/progress/对局/跳过申请/chunks
+// Delete material: cascade through pieces, questions, progress, sessions, skip requests and chunks
 app.delete('/api/materials/:id', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p || p.status !== 'active')
@@ -709,7 +706,7 @@ app.delete('/api/materials/:id', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 懒解析（用于将来想单独"学一节但不开对局"的场景；当前对局会自动懒解析）
+// Lazy parse (for a future "study one section without a game" flow; games already parse lazily)
 app.post('/api/pieces/:id/start', auth, async (req, res, next) => {
   try {
     const p = myPartnership(req.userId)
@@ -743,8 +740,8 @@ app.post('/api/pieces/:id/complete', auth, (req, res) => {
   res.json({ ok: true, nextUnlocked })
 })
 
-// ============ 跳过投票 ============
-// 一方申请 → 写入 skip_requests
+// ============ Skip vote ============
+// One side asks, which writes to skip_requests
 app.post('/api/pieces/:id/skip/request', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p || p.status !== 'active')
@@ -762,7 +759,7 @@ app.post('/api/pieces/:id/skip/request', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 申请人取消自己的申请
+// The requester cancels their own request
 app.post('/api/pieces/:id/skip/cancel', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p) return res.status(400).json({ error: '无搭档' })
@@ -772,7 +769,7 @@ app.post('/api/pieces/:id/skip/cancel', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 对方同意 → 标记 skipped 并解锁下一个
+// The partner agrees: mark skipped and unlock the next one
 app.post('/api/pieces/:id/skip/approve', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p) return res.status(400).json({ error: '无搭档' })
@@ -793,7 +790,7 @@ app.post('/api/pieces/:id/skip/approve', auth, (req, res) => {
   res.json({ ok: true, nextUnlocked })
 })
 
-// 对方拒绝 → 删除申请
+// The partner declines: delete the request
 app.post('/api/pieces/:id/skip/decline', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p) return res.status(400).json({ error: '无搭档' })
@@ -803,8 +800,8 @@ app.post('/api/pieces/:id/skip/decline', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// ============ 快进（消耗积分跳过中间多节）============
-const JUMP_FLAT_COST = 100   // 跳一关或十关都是这个固定价
+// ============ Fast forward (spend points to skip several sections) ============
+const JUMP_FLAT_COST = 100   // Same fixed price whether you jump one section or ten
 
 function currentAvailableSeq(partnershipId, materialId) {
   return (
@@ -816,7 +813,7 @@ function currentAvailableSeq(partnershipId, materialId) {
   )
 }
 
-// 申请快进到某节（目标必须是 locked；批准后 T 之前所有 locked 的也一并解锁）
+// Request a fast forward to a section (the target must be locked; after approval every locked section before T unlocks too)
 app.post('/api/jump/request', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p || p.status !== 'active')
@@ -865,7 +862,7 @@ app.post('/api/jump/:reqId/approve', auth, (req, res) => {
   }
   if (getPoints(p.id) < jr.cost)
     return res.status(400).json({ error: '积分不够，申请失效' })
-  // 扣分；只解锁目标节，中间的节继续保持 locked
+  // Deduct points; unlock only the target, sections in between stay locked
   addPoints(p.id, -jr.cost)
   db.prepare(
     `UPDATE progress SET state='available', updated_at=?
@@ -875,7 +872,7 @@ app.post('/api/jump/:reqId/approve', auth, (req, res) => {
   res.json({ ok: true, remainingPoints: getPoints(p.id) })
 })
 
-// 申请人撤销 / 对方拒绝（同接口）
+// Requester withdraws / partner declines (same endpoint)
 app.post('/api/jump/:reqId/cancel', auth, (req, res) => {
   const p = myPartnership(req.userId)
   if (!p) return res.status(400).json({ error: '无搭档' })
@@ -885,10 +882,10 @@ app.post('/api/jump/:reqId/cancel', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// 对局玩法路由
+// Game mode routes
 app.use('/api', playRouter)
 
-// 把任何未捕获错误变成可读的 JSON，并打印请求上下文 + 堆栈
+// Turn any uncaught error into readable JSON and log the request context and stack
 app.use('/api', (err, req, res, _next) => {
   console.error(`[API ERROR] ${req.method} ${req.originalUrl}`)
   console.error('  body:', JSON.stringify(req.body))
