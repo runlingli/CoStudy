@@ -16,6 +16,7 @@ import {
 } from './lib.js'
 import { playRouter } from './play.js'
 import { safeFetchText } from './safe-fetch.js'
+import { listPresets, importPreset } from './presets.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -424,6 +425,23 @@ app.get('/api/materials', auth, (req, res) => {
     )
     .all(p.id)
   res.json({ materials: list })
+})
+
+app.get('/api/presets', auth, (req, res) => {
+  res.json({ presets: listPresets() })
+})
+
+app.post('/api/presets/:id/import', auth, (req, res, next) => {
+  try {
+    const p = myPartnership(req.userId)
+    if (!p || p.status !== 'active')
+      return res.status(400).json({ error: '请先绑定固定搭档' })
+    const id = importPreset(req.params.id, p.id, req.userId)
+    if (!id) return res.status(404).json({ error: '没有这个学习包' })
+    res.json({ id })
+  } catch (e) {
+    next(e)
+  }
 })
 
 app.post('/api/materials', auth, async (req, res, next) => {

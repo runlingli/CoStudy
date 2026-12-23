@@ -161,25 +161,24 @@ B:  POST /api/pieces/:id/skip/approve
 
 ---
 
-## 5. AI 出题：claude -p 子进程
+## 5. AI 出题：可切换的 AI 来源
 
-实现在 [server/lib.js](../server/lib.js) 的 `generateQuestionsWithClaude`。
+实现在 [server/ai.js](../server/ai.js) 的 `generateQuestions`，`lib.js` 的 `ensureParsed` 调用它。
 
-```
-ensureParsed(piece)
-  → fetchSectionText 若是链接型且没抓过
-  → 题数 = clamp(content_text.length / 100, 3, 20)
-  → spawn('claude', ['-p','--output-format','json','--model','haiku','--no-session-persistence'])
-  → stdin 写 prompt（含标题+正文+严格 JSON 模板要求）
-  → stdout 收 Buffer 数组（**不能边收边 toString，UTF-8 中文会被截**）
-  → exit: Buffer.concat → toString('utf8') → JSON.parse outer → outer.result
-  → 抽 [...] 数组 → 过 schema 校验 → 入 questions 表
-  → 失败 → 退回 stub 题（占位 A/B/C/D），不阻塞流程
-```
+| `COSTUDY_AI_PROVIDER` | 需要 | 说明 |
+|---|---|---|
+| `claude-cli`（默认） | 本机装了 Claude Code 并已登录 | `claude -p --model haiku`，用你自己的订阅，只适合本机 |
+| `anthropic` | `ANTHROPIC_API_KEY` | Messages API |
+| `openai` | `OPENAI_API_KEY` | Chat Completions；配 `COSTUDY_AI_BASE_URL` 可接任何 OpenAI 兼容服务 |
+| `openrouter` | `OPENROUTER_API_KEY` | 一个 key 用多家模型 |
+| `ollama` | 本机 Ollama（`OLLAMA_URL`） | 完全免费，不出网 |
+| `off` | 无 | 直接用占位题；`COSTUDY_AI=off` 同义 |
 
-环境变量 `COSTUDY_AI=off` 跳过 AI 直接用 stub（demo 调试时快很多）。
+`COSTUDY_AI_MODEL` 覆盖默认模型。流程：拼 prompt（标题 + 正文 + 严格 JSON 模板）→ 调对应 API → 抽出 JSON 数组 → 逐题校验 → 写入 questions 表；任何失败都返回 null，由调用方退回占位题，不阻塞流程。测试用本地假服务器模拟各家接口，不花钱（`server/test/ai.test.js`）。
 
-后续要换 OpenAI/Anthropic API 只换 `generateQuestionsWithClaude` 一个函数，其他地方零改动——这是 PLAN §5.1 的抽象原则。
+## 5.1 预设学习包
+
+`server/presets/*.json` 是题目已出好的学习包（目前：数据结构入门、系统设计面试基础）。`GET /api/presets` 列出，`POST /api/presets/:id/import` 把它复制成这对搭档的一份普通资料（source_type=text，节直接是 parsed，第一节解锁）。导入页顶部显示这些包。新增一个包只要加一个 JSON 文件，`server/test/presets.test.js` 会校验格式。
 
 ---
 

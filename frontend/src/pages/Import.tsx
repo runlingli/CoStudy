@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 
@@ -9,6 +9,25 @@ export default function Import() {
   const [sourceValue, setValue] = useState('')
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
+  const [presets, setPresets] = useState<
+    { id: string; title: string; description: string; pieces: number }[]
+  >([])
+
+  useEffect(() => {
+    api('/presets')
+      .then((d) => setPresets(d.presets))
+      .catch(() => {})
+  }, [])
+
+  async function startPreset(id: string) {
+    setErr('')
+    try {
+      const d = await api(`/presets/${id}/import`, {})
+      nav(`/material/${d.id}`)
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -24,6 +43,26 @@ export default function Import() {
   return (
     <div>
       <h2 className="mb-4 text-base font-semibold">导入资料</h2>
+      {presets.length > 0 && (
+        <div className="mb-8">
+          <p className="mb-2 text-sm text-neutral-500">
+            预设学习包：题目已经出好，不需要 AI，点一下就能和搭档开始
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => startPreset(p.id)}
+                className="border border-neutral-300 p-3 text-left text-sm hover:bg-neutral-50"
+              >
+                <div className="font-medium">{p.title}</div>
+                <div className="mt-1 text-xs text-neutral-500">{p.description}</div>
+                <div className="mt-2 text-xs text-neutral-400">{p.pieces} 节</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <form onSubmit={submit} className="space-y-4 text-sm">
         <div>
           <label className="mb-1 block text-neutral-500">标题</label>
