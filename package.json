@@ -8,6 +8,7 @@
     "dev:server": "node server/index.js",
     "dev:web": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "demo": "npm run build && DEMO_LOGIN=1 node server/index.js"
   }
 }

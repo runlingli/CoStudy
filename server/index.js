@@ -247,6 +247,23 @@ app.post('/api/register', (req, res) => {
   res.json({ token, username })
 })
 
+// Local demo login: only when started with DEMO_LOGIN=1, and only from this machine (the server listens on the LAN too).
+// Lets you open any existing account without its password, e.g. two windows as two partners.
+const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+app.get('/api/demo', (req, res) => {
+  if (process.env.DEMO_LOGIN !== '1' || !isLocal(req)) return res.json({ enabled: false, users: [] })
+  const users = db.prepare('SELECT username FROM users ORDER BY id').all().map((u) => u.username)
+  res.json({ enabled: true, users })
+})
+app.post('/api/demo-login', (req, res) => {
+  if (process.env.DEMO_LOGIN !== '1' || !isLocal(req)) return res.status(403).json({ error: '演示登录未开启' })
+  const u = db.prepare('SELECT * FROM users WHERE username=?').get((req.body || {}).username)
+  if (!u) return res.status(400).json({ error: '用户不存在' })
+  const token = randomBytes(24).toString('hex')
+  db.prepare('INSERT INTO tokens(token,user_id,created_at) VALUES(?,?,?)').run(token, u.id, now())
+  res.json({ token, username: u.username })
+})
+
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body || {}
   const u = db.prepare('SELECT * FROM users WHERE username=?').get(username)
