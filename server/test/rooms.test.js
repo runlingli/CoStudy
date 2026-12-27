@@ -88,7 +88,10 @@ test('two strangers play one chapter of Operating Systems', async () => {
   // A failed attempt keeps what was mastered and goes back to the scene pick
   const some = { 0: 1, 1: 1, 2: 2 }
   await call(a, `/rooms/${id}/end`, { attempt: pa.attempt, got: some })
-  assert.equal((await call(a, `/rooms/${id}`)).k, 'duel')
+  // Ann waits for Bo, and is not sent back into the duel
+  assert.equal((await call(a, `/rooms/${id}`)).k, 'keep')
+  assert.equal((await call(a, `/rooms/${id}/play`)).ended, true)
+  assert.equal((await call(b, `/rooms/${id}`)).k, 'duel')
   await call(b, `/rooms/${id}/end`, { attempt: pa.attempt, got: { 0: 1 } })
   assert.equal((await call(a, `/rooms/${id}`)).k, 'pick')
   await call(a, `/rooms/${id}/pick`, { scene: 1 })
