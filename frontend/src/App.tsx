@@ -16,6 +16,8 @@ import Material from './pages/Material'
 import Play from './pages/Play'
 import { HomePage, FieldPage, TopicPage } from './pages/Explore'
 import RoomPage from './pages/Room'
+import { lazy, Suspense } from 'react'
+const DuelDemo = lazy(() => import('./duel/Demo'))
 import './rooms.css'
 
 export interface Me {
@@ -237,6 +239,7 @@ export default function App() {
           <Route path="/f/:id" element={<FieldPage me={viewer(me)} />} />
           <Route path="/t/:id" element={<TopicPage me={viewer(me)} />} />
           <Route path="/room/:id" element={<RoomPage me={viewer(me)} />} />
+          <Route path="/duel-demo" element={<Suspense fallback={null}><DuelDemo /></Suspense>} />
           <Route path="*" element={<LibraryShell me={me} reload={reload} />} />
         </Routes>
       )}
