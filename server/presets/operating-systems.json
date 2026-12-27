@@ -8,8 +8,8 @@
    "title": "Processes",
    "pieces": [
     {
-     "title": "What a process is",
-     "content_text": "A ==process== is a program in execution. It has its own address space, open files, and at least one thread of control.\n\n## Process states\nA process moves between states: new, ==ready==, running, waiting, and terminated. Only one process per core is running at any moment; the others wait in queues.\n\n## The PCB\nThe operating system keeps a ==process control block== for each process. It stores the saved registers, the program counter, scheduling information, and memory maps, so the process can be paused and resumed later.",
+     "title": "Processes",
+     "content_text": "A ==process== is a program in execution. It has its own address space, open files, and at least one thread of control.\n\n## Process states\nA process moves between states: new, ==ready==, running, waiting, and terminated. Only one process per core is running at any moment; the others wait in queues.\n\n## The PCB\nThe operating system keeps a ==process control block== for each process. It stores the saved registers, the program counter, scheduling information, and memory maps, so the process can be paused and resumed later.\n\n## Creating a process\nOn Unix, ==fork== makes a copy of the calling process. The copy is the child; fork returns ==0 in the child== and the child's id in the parent. The child usually calls ==exec==, which replaces its memory with a new program.\n\n## Context switch\nTo move a core from one process to another, the OS saves the running process's registers into its PCB and loads the next one's. This ==context switch== does no useful work for either process, so it is pure overhead.",
      "questions": [
       {
        "stem": "What is a process?",
@@ -20,7 +20,23 @@
         "A system call"
        ],
        "answer": 1,
-       "explanation": "A program becomes a process when it is loaded and running, with its own resources."
+       "explanation": "A program becomes a process when it is loaded and running, with its own resources.",
+       "g": 0,
+       "followup": {
+        "stem": "What turns a program on disk into a process?",
+        "options": [
+         "Compiling it",
+         "Loading it and running it with its own resources",
+         "Copying it to another folder",
+         "Giving it a new name"
+        ],
+        "answer": 1
+       },
+       "hint": "Think of a recipe in a book versus a meal being cooked.",
+       "leak": [
+        "program in execution",
+        "execution"
+       ]
       },
       {
        "stem": "A process that could run but is waiting for a core is in which state?",
@@ -31,7 +47,22 @@
         "New"
        ],
        "answer": 1,
-       "explanation": "Ready means it only needs the CPU. Waiting means it needs an event such as I/O."
+       "explanation": "Ready means it only needs the CPU. Waiting means it needs an event such as I/O.",
+       "g": 1,
+       "followup": {
+        "stem": "A process waiting for a disk read to finish is in which state?",
+        "options": [
+         "Ready",
+         "Running",
+         "Waiting",
+         "New"
+        ],
+        "answer": 2
+       },
+       "hint": "It has everything except a turn on the CPU.",
+       "leak": [
+        "ready"
+       ]
       },
       {
        "stem": "What does the process control block store?",
@@ -42,7 +73,23 @@
         "Only the process name"
        ],
        "answer": 1,
-       "explanation": "The PCB holds what the OS needs to pause and resume the process."
+       "explanation": "The PCB holds what the OS needs to pause and resume the process.",
+       "g": 2,
+       "followup": {
+        "stem": "Why does the OS need the PCB when it pauses a process?",
+        "options": [
+         "To delete the process",
+         "To resume it later exactly where it stopped",
+         "To print its name",
+         "To compile it again"
+        ],
+        "answer": 1
+       },
+       "hint": "What would you need to write down to resume a game later?",
+       "leak": [
+        "registers",
+        "scheduling"
+       ]
       },
       {
        "stem": "How many processes can be running on one core at the same instant?",
@@ -53,7 +100,127 @@
         "Unlimited"
        ],
        "answer": 0,
-       "explanation": "A core executes one thread of one process at a time; switching creates the illusion of parallelism."
+       "explanation": "A core executes one thread of one process at a time; switching creates the illusion of parallelism.",
+       "g": 1,
+       "followup": {
+        "stem": "How does one core seem to run many processes at once?",
+        "options": [
+         "It splits into smaller cores",
+         "It switches between them very quickly",
+         "It runs them all in the same instruction",
+         "It cannot"
+        ],
+        "answer": 1
+       },
+       "hint": "A single juggler, many balls.",
+       "leak": [
+        "one"
+       ]
+      },
+      {
+       "stem": "What does fork return in the child?",
+       "options": [
+        "The parent's id",
+        "0",
+        "-1",
+        "The child's own id"
+       ],
+       "answer": 1,
+       "explanation": "fork returns 0 in the child and the child's id in the parent.",
+       "g": 3,
+       "followup": {
+        "stem": "What does fork return in the parent?",
+        "options": [
+         "0",
+         "The child's id",
+         "Nothing",
+         "The parent's own id"
+        ],
+        "answer": 1
+       },
+       "hint": "The two copies need a way to tell which one they are.",
+       "leak": [
+        "0",
+        "zero"
+       ]
+      },
+      {
+       "stem": "What does exec do?",
+       "options": [
+        "Copies the process",
+        "Replaces the process's memory with a new program",
+        "Ends the process",
+        "Creates a thread"
+       ],
+       "answer": 1,
+       "explanation": "exec loads a new program into the current process.",
+       "g": 3,
+       "followup": {
+        "stem": "Which pair starts a new program as a child on Unix?",
+        "options": [
+         "fork then exec",
+         "exec then fork",
+         "exit then fork",
+         "wait then exec"
+        ],
+        "answer": 0
+       },
+       "hint": "The process stays, the program changes.",
+       "leak": [
+        "replaces"
+       ]
+      },
+      {
+       "stem": "What is saved during a context switch?",
+       "options": [
+        "The source code",
+        "The running process's registers",
+        "The whole disk",
+        "The page table of every process"
+       ],
+       "answer": 1,
+       "explanation": "Registers go into the PCB so the process can resume.",
+       "g": 4,
+       "followup": {
+        "stem": "Where are the saved registers kept?",
+        "options": [
+         "In the PCB",
+         "On disk",
+         "In the TLB",
+         "In the file system"
+        ],
+        "answer": 0
+       },
+       "hint": "What does the CPU need to pick up where it left off?",
+       "leak": [
+        "registers"
+       ]
+      },
+      {
+       "stem": "Why are frequent context switches costly?",
+       "options": [
+        "They delete data",
+        "They do no useful work for any process",
+        "They need a reboot",
+        "They use the disk"
+       ],
+       "answer": 1,
+       "explanation": "Switching is overhead: time spent not running programs.",
+       "g": 4,
+       "followup": {
+        "stem": "Is a context switch useful work for the process?",
+        "options": [
+         "Yes",
+         "No, it is overhead",
+         "Only for the kernel",
+         "Only on SSDs"
+        ],
+        "answer": 1
+       },
+       "hint": "Think of time spent changing tools instead of working.",
+       "leak": [
+        "overhead"
+       ]
       }
      ]
     }
@@ -64,7 +231,7 @@
    "pieces": [
     {
      "title": "Threads",
-     "content_text": "A process can run several threads at once. They share the same code, heap and open files, but each thread keeps ==its own registers and stack==.\n\n## Why use them\nSharing memory makes it cheap for threads to work on the same data. Switching between two threads of one process is also cheaper than switching processes, because ==the address space stays the same==.\n\n## The price\nNothing stops two threads from writing to the same place at the same time. The result then depends on who runs first. This is a ==race condition==, and one bad write can break the whole process.",
+     "content_text": "A process can run several threads at once. They share the same code, heap and open files, but each thread keeps ==its own registers and stack==.\n\n## Why use them\nSharing memory makes it cheap for threads to work on the same data. Switching between two threads of one process is also cheaper than switching processes, because ==the address space stays the same==.\n\n## The price\nNothing stops two threads from writing to the same place at the same time. The result then depends on who runs first. This is a ==race condition==, and one bad write can break the whole process.\n\n## Kernel and user threads\nThe kernel schedules ==kernel threads== directly, so one thread blocking on I/O does not stop the others. Threads managed only by a library in user space are cheaper to create, but if one makes a blocking call, ==the whole process can stop==.\n\n## Thread pools\nCreating a thread for every request is slow. A ==thread pool== starts a fixed number of threads once and hands each new task to an idle one.",
      "questions": [
       {
        "stem": "What does each thread keep for itself?",
@@ -75,7 +242,23 @@
         "The program code"
        ],
        "answer": 2,
-       "explanation": "Threads share code, heap and files; registers and stack are per thread."
+       "explanation": "Threads share code, heap and files; registers and stack are per thread.",
+       "g": 0,
+       "followup": {
+        "stem": "Why must each thread have its own stack?",
+        "options": [
+         "To save memory",
+         "Each thread calls functions independently",
+         "To share variables faster",
+         "The kernel requires two stacks"
+        ],
+        "answer": 1
+       },
+       "hint": "Each thread is in the middle of its own function calls.",
+       "leak": [
+        "stack",
+        "registers"
+       ]
       },
       {
        "stem": "Why is switching between threads of one process cheaper than switching processes?",
@@ -86,7 +269,22 @@
         "The OS skips scheduling"
        ],
        "answer": 1,
-       "explanation": "No memory map change is needed when both threads live in the same address space."
+       "explanation": "No memory map change is needed when both threads live in the same address space.",
+       "g": 1,
+       "followup": {
+        "stem": "What does a process switch have to change that a thread switch does not?",
+        "options": [
+         "The program counter",
+         "The registers",
+         "The memory mapping",
+         "The stack pointer"
+        ],
+        "answer": 2
+       },
+       "hint": "Both threads already see the same memory.",
+       "leak": [
+        "address space"
+       ]
       },
       {
        "stem": "Two threads write the same variable and the result depends on timing. What is this called?",
@@ -97,7 +295,22 @@
         "Page fault"
        ],
        "answer": 2,
-       "explanation": "When correctness depends on who runs first, it is a race condition."
+       "explanation": "When correctness depends on who runs first, it is a race condition.",
+       "g": 2,
+       "followup": {
+        "stem": "Why is a race condition hard to find in testing?",
+        "options": [
+         "It always crashes",
+         "It depends on timing, so it may not happen every run",
+         "Compilers forbid it",
+         "It only happens on one core"
+        ],
+        "answer": 1
+       },
+       "hint": "Two people editing the same line at once.",
+       "leak": [
+        "race"
+       ]
       },
       {
        "stem": "Which of these do threads in one process share?",
@@ -108,7 +321,127 @@
         "Registers"
        ],
        "answer": 2,
-       "explanation": "The heap is shared; the other three are per thread."
+       "explanation": "The heap is shared; the other three are per thread.",
+       "g": 0,
+       "followup": {
+        "stem": "Which belongs to only one thread?",
+        "options": [
+         "The heap",
+         "Global variables",
+         "Open files",
+         "The stack"
+        ],
+        "answer": 3
+       },
+       "hint": "Think about what lives in the process, not in a single thread of it.",
+       "leak": [
+        "heap"
+       ]
+      },
+      {
+       "stem": "Who schedules kernel threads?",
+       "options": [
+        "The program itself",
+        "The kernel",
+        "The disk",
+        "The compiler"
+       ],
+       "answer": 1,
+       "explanation": "Kernel threads are known to and scheduled by the kernel.",
+       "g": 3,
+       "followup": {
+        "stem": "If one kernel thread blocks on I/O, what happens to the others?",
+        "options": [
+         "They all stop",
+         "They can keep running",
+         "They exit",
+         "They are swapped out"
+        ],
+        "answer": 1
+       },
+       "hint": "The name says who knows about them.",
+       "leak": [
+        "kernel"
+       ]
+      },
+      {
+       "stem": "With user level threads only, what happens when one makes a blocking call?",
+       "options": [
+        "Only that thread stops",
+        "The whole process can stop",
+        "The call is ignored",
+        "A new core is added"
+       ],
+       "answer": 1,
+       "explanation": "The kernel sees one process, so it blocks all of it.",
+       "g": 3,
+       "followup": {
+        "stem": "Why are user level threads cheaper to create?",
+        "options": [
+         "No system call is needed",
+         "They use no memory",
+         "They run on the GPU",
+         "They have no stack"
+        ],
+        "answer": 0
+       },
+       "hint": "The kernel sees only one thing running.",
+       "leak": [
+        "whole process"
+       ]
+      },
+      {
+       "stem": "What does a thread pool do?",
+       "options": [
+        "Creates a thread per request",
+        "Reuses a fixed set of threads for many tasks",
+        "Kills idle threads",
+        "Merges threads into processes"
+       ],
+       "answer": 1,
+       "explanation": "Threads are created once and reused.",
+       "g": 4,
+       "followup": {
+        "stem": "Why is a thread pool faster under heavy load?",
+        "options": [
+         "No thread creation per task",
+         "Threads run in parallel on disk",
+         "It skips locks",
+         "It uses user mode only"
+        ],
+        "answer": 0
+       },
+       "hint": "Hiring once instead of for every job.",
+       "leak": [
+        "reuses",
+        "pool"
+       ]
+      },
+      {
+       "stem": "Why is sharing data between threads cheap?",
+       "options": [
+        "They share the same memory",
+        "They send messages over the network",
+        "They copy data each time",
+        "The disk is fast"
+       ],
+       "answer": 0,
+       "explanation": "Threads of a process see the same address space.",
+       "g": 1,
+       "followup": {
+        "stem": "How do two processes usually share data?",
+        "options": [
+         "They already share memory",
+         "Through IPC such as pipes or shared memory set up on purpose",
+         "They cannot",
+         "Through registers"
+        ],
+        "answer": 1
+       },
+       "hint": "No copying needed between them.",
+       "leak": [
+        "same memory"
+       ]
       }
      ]
     }
@@ -118,8 +451,8 @@
    "title": "CPU Scheduling",
    "pieces": [
     {
-     "title": "Who runs next",
-     "content_text": "A core runs one thread at a time. When several are ready, the ==scheduler== decides who runs next.\n\n## First come, first served\nJobs run in the order they arrive. It is simple, but short jobs can get stuck behind a long one. This is the ==convoy effect==.\n\n## Shortest job first\nIf all jobs arrive together, running the shortest one first gives the ==lowest average wait==. The catch is that the system has to guess how long each job will take.",
+     "title": "CPU Scheduling",
+     "content_text": "A core runs one thread at a time. When several are ready, the ==scheduler== decides who runs next.\n\n## First come, first served\nJobs run in the order they arrive. It is simple, but short jobs can get stuck behind a long one. This is the ==convoy effect==.\n\n## Shortest job first\nIf all jobs arrive together, running the shortest one first gives the ==lowest average wait==. The catch is that the system has to guess how long each job will take.\n\n## Round robin and priorities\n## Round robin\nEvery thread gets a short ==time slice==, then goes to the back of the queue. Everyone gets a quick response, but slices that are too short waste time on switching.\n\n## Priorities\nSome schedulers always run the highest priority thread. Low priority threads can then wait forever, which is called ==starvation==. A common fix is ==aging==: the longer a thread waits, the higher its priority grows.",
      "questions": [
       {
        "stem": "What part of the OS decides which ready thread runs next?",
@@ -130,7 +463,22 @@
         "The TLB"
        ],
        "answer": 1,
-       "explanation": "The scheduler picks among ready threads."
+       "explanation": "The scheduler picks among ready threads.",
+       "g": 0,
+       "followup": {
+        "stem": "What does the scheduler choose from?",
+        "options": [
+         "Threads in the ready queue",
+         "Files on disk",
+         "Pages in memory",
+         "Waiting threads only"
+        ],
+        "answer": 0
+       },
+       "hint": "Someone has to pick who goes next.",
+       "leak": [
+        "scheduler"
+       ]
       },
       {
        "stem": "Short jobs stuck behind one long job under FCFS is called what?",
@@ -141,7 +489,22 @@
         "Aging"
        ],
        "answer": 0,
-       "explanation": "The convoy effect is the classic weakness of first come, first served."
+       "explanation": "The convoy effect is the classic weakness of first come, first served.",
+       "g": 1,
+       "followup": {
+        "stem": "Which policy suffers most from the convoy effect?",
+        "options": [
+         "Shortest job first",
+         "Round robin",
+         "First come, first served",
+         "Priority with aging"
+        ],
+        "answer": 2
+       },
+       "hint": "Picture a slow truck on a one lane road.",
+       "leak": [
+        "convoy"
+       ]
       },
       {
        "stem": "Jobs of 6, 2 and 2 ms arrive together. Which order gives the lowest average wait?",
@@ -152,7 +515,22 @@
         "Every order is the same"
        ],
        "answer": 2,
-       "explanation": "Running shortest first gives waits of 0, 2 and 4, an average of 2 ms."
+       "explanation": "Running shortest first gives waits of 0, 2 and 4, an average of 2 ms.",
+       "g": 2,
+       "followup": {
+        "stem": "Why does running short jobs first lower the average wait?",
+        "options": [
+         "Short jobs use less memory",
+         "Fewer jobs sit waiting behind a long one",
+         "Long jobs run faster later",
+         "It removes context switches"
+        ],
+        "answer": 1
+       },
+       "hint": "Who should go first at a checkout with one full cart and two people with one item?",
+       "leak": [
+        "2, 2, 6"
+       ]
       },
       {
        "stem": "What is the main practical problem with shortest job first?",
@@ -163,14 +541,24 @@
         "It always starves short jobs"
        ],
        "answer": 0,
-       "explanation": "Job lengths are unknown, so the system must predict them."
-      }
-     ]
-    },
-    {
-     "title": "Round robin and priorities",
-     "content_text": "## Round robin\nEvery thread gets a short ==time slice==, then goes to the back of the queue. Everyone gets a quick response, but slices that are too short waste time on switching.\n\n## Priorities\nSome schedulers always run the highest priority thread. Low priority threads can then wait forever, which is called ==starvation==. A common fix is ==aging==: the longer a thread waits, the higher its priority grows.",
-     "questions": [
+       "explanation": "Job lengths are unknown, so the system must predict them.",
+       "g": 2,
+       "followup": {
+        "stem": "How do real schedulers get around the problem with SJF?",
+        "options": [
+         "They ask the user",
+         "They predict the next burst from past ones",
+         "They run every job twice",
+         "They ignore length"
+        ],
+        "answer": 1
+       },
+       "hint": "Can you know how long something will take before it runs?",
+       "leak": [
+        "lengths",
+        "advance"
+       ]
+      },
       {
        "stem": "In round robin, what happens when a thread uses up its time slice?",
        "options": [
@@ -180,7 +568,23 @@
         "It moves to disk"
        ],
        "answer": 1,
-       "explanation": "Preempted threads rejoin the end of the queue."
+       "explanation": "Preempted threads rejoin the end of the queue.",
+       "g": 4,
+       "followup": {
+        "stem": "What makes round robin fair to every thread?",
+        "options": [
+         "Long threads run first",
+         "Each gets a time slice in turn",
+         "Priorities never change",
+         "Threads run until they finish"
+        ],
+        "answer": 1
+       },
+       "hint": "Think of passing a microphone around a table.",
+       "leak": [
+        "back",
+        "queue"
+       ]
       },
       {
        "stem": "What is the cost of making time slices very short?",
@@ -191,7 +595,23 @@
         "Response time grows"
        ],
        "answer": 1,
-       "explanation": "Each switch has overhead; tiny slices mean many switches."
+       "explanation": "Each switch has overhead; tiny slices mean many switches.",
+       "g": 4,
+       "followup": {
+        "stem": "What happens if the time slice is very long?",
+        "options": [
+         "Round robin behaves like first come, first served",
+         "Context switches increase",
+         "Threads starve",
+         "Memory fills up"
+        ],
+        "answer": 0
+       },
+       "hint": "Each switch itself takes time.",
+       "leak": [
+        "context switching",
+        "switching"
+       ]
       },
       {
        "stem": "A low priority thread never gets to run. What is this called?",
@@ -202,7 +622,22 @@
         "Paging"
        ],
        "answer": 0,
-       "explanation": "Starvation is waiting indefinitely because others are always preferred."
+       "explanation": "Starvation is waiting indefinitely because others are always preferred.",
+       "g": 5,
+       "followup": {
+        "stem": "Which policy can cause starvation?",
+        "options": [
+         "Round robin",
+         "Strict priority scheduling",
+         "First come, first served",
+         "Aging"
+        ],
+        "answer": 1
+       },
+       "hint": "Always being skipped in line.",
+       "leak": [
+        "starvation"
+       ]
       },
       {
        "stem": "How does aging prevent starvation?",
@@ -213,7 +648,23 @@
         "It doubles every time slice"
        ],
        "answer": 1,
-       "explanation": "Waiting time gradually raises priority until the thread runs."
+       "explanation": "Waiting time gradually raises priority until the thread runs.",
+       "g": 5,
+       "followup": {
+        "stem": "Under aging, what happens to a thread that waits a long time?",
+        "options": [
+         "It is removed",
+         "Its priority slowly rises",
+         "Its time slice shrinks",
+         "It is moved to disk"
+        ],
+        "answer": 1
+       },
+       "hint": "Waiting longer should count for something.",
+       "leak": [
+        "raises",
+        "priority"
+       ]
       }
      ]
     }
@@ -223,8 +674,8 @@
    "title": "Synchronization",
    "pieces": [
     {
-     "title": "Locks",
-     "content_text": "When threads share data, the code that touches it is a ==critical section==. Only one thread should be inside at a time.\n\n## Mutual exclusion\nA ==mutex== is a lock: a thread acquires it before the critical section and releases it after. Other threads that try to acquire it wait.\n\n## Semaphores\nA ==semaphore== is a counter with two operations, wait and signal. With a starting value of N it lets up to N threads in at once, which is useful for pools of resources.",
+     "title": "Synchronization",
+     "content_text": "When threads share data, the code that touches it is a ==critical section==. Only one thread should be inside at a time.\n\n## Mutual exclusion\nA ==mutex== is a lock: a thread acquires it before the critical section and releases it after. Other threads that try to acquire it wait.\n\n## Semaphores\nA ==semaphore== is a counter with two operations, wait and signal. With a starting value of N it lets up to N threads in at once, which is useful for pools of resources.\n\n## Condition variables\nSometimes a thread must wait until something becomes true, like a queue becoming non empty. Spinning in a loop wastes CPU.\n\nA ==condition variable== lets a thread sleep until another thread signals it. It is always used together with a mutex: the waiting thread releases the lock while it sleeps and ==reacquires it when it wakes==.\n\nBecause wakeups can be spurious, the waiting thread should ==check the condition again in a loop== after waking.",
      "questions": [
       {
        "stem": "What is a critical section?",
@@ -235,7 +686,22 @@
         "Kernel boot code"
        ],
        "answer": 0,
-       "explanation": "Critical sections need mutual exclusion."
+       "explanation": "Critical sections need mutual exclusion.",
+       "g": 0,
+       "followup": {
+        "stem": "Why must only one thread at a time run a critical section?",
+        "options": [
+         "To save power",
+         "It touches shared data",
+         "The CPU has one register",
+         "It is very slow"
+        ],
+        "answer": 1
+       },
+       "hint": "What could go wrong if two hands edit the same sheet?",
+       "leak": [
+        "shared data"
+       ]
       },
       {
        "stem": "What does a thread do with a mutex before entering a critical section?",
@@ -246,7 +712,24 @@
         "Copies it"
        ],
        "answer": 1,
-       "explanation": "Acquire before, release after."
+       "explanation": "Acquire before, release after.",
+       "g": 1,
+       "followup": {
+        "stem": "What must a thread do with the mutex when it leaves the critical section?",
+        "options": [
+         "Destroy it",
+         "Release it",
+         "Copy it",
+         "Ignore it"
+        ],
+        "answer": 1
+       },
+       "hint": "Like a key to a single room.",
+       "leak": [
+        "acquires",
+        "acquire",
+        "lock"
+       ]
       },
       {
        "stem": "A semaphore starting at 3 allows how many threads in at once?",
@@ -257,7 +740,23 @@
         "Unlimited"
        ],
        "answer": 2,
-       "explanation": "Each wait decrements the counter; at zero, threads block."
+       "explanation": "Each wait decrements the counter; at zero, threads block.",
+       "g": 2,
+       "followup": {
+        "stem": "What does a wait on a semaphore do when the count is 0?",
+        "options": [
+         "Adds one",
+         "Blocks until someone signals",
+         "Crashes",
+         "Skips the critical section"
+        ],
+        "answer": 1
+       },
+       "hint": "The count is the number of free seats.",
+       "leak": [
+        "3",
+        "three"
+       ]
       },
       {
        "stem": "A semaphore with initial value 1 behaves most like what?",
@@ -268,14 +767,23 @@
         "A thread"
        ],
        "answer": 0,
-       "explanation": "A binary semaphore gives mutual exclusion like a lock."
-      }
-     ]
-    },
-    {
-     "title": "Condition variables",
-     "content_text": "Sometimes a thread must wait until something becomes true, like a queue becoming non empty. Spinning in a loop wastes CPU.\n\nA ==condition variable== lets a thread sleep until another thread signals it. It is always used together with a mutex: the waiting thread releases the lock while it sleeps and ==reacquires it when it wakes==.\n\nBecause wakeups can be spurious, the waiting thread should ==check the condition again in a loop== after waking.",
-     "questions": [
+       "explanation": "A binary semaphore gives mutual exclusion like a lock.",
+       "g": 2,
+       "followup": {
+        "stem": "A semaphore used to count free slots in a buffer is called what?",
+        "options": [
+         "A binary semaphore",
+         "A counting semaphore",
+         "A spin lock",
+         "A monitor"
+        ],
+        "answer": 1
+       },
+       "hint": "Only one seat available.",
+       "leak": [
+        "mutex"
+       ]
+      },
       {
        "stem": "What problem do condition variables solve?",
        "options": [
@@ -285,7 +793,23 @@
         "Choosing the next thread"
        ],
        "answer": 0,
-       "explanation": "They let threads sleep until signaled."
+       "explanation": "They let threads sleep until signaled.",
+       "g": 3,
+       "followup": {
+        "stem": "What is busy waiting?",
+        "options": [
+         "Sleeping until signaled",
+         "Checking a condition over and over in a loop, using the CPU",
+         "Waiting for disk",
+         "Holding two locks"
+        ],
+        "answer": 1
+       },
+       "hint": "Asking are we there yet every second.",
+       "leak": [
+        "busy",
+        "spinning"
+       ]
       },
       {
        "stem": "What happens to the mutex while a thread waits on a condition variable?",
@@ -296,7 +820,23 @@
         "It is given to the scheduler"
        ],
        "answer": 1,
-       "explanation": "Releasing the lock lets other threads change the condition."
+       "explanation": "Releasing the lock lets other threads change the condition.",
+       "g": 3,
+       "followup": {
+        "stem": "Why must the mutex be released while waiting?",
+        "options": [
+         "To save memory",
+         "So another thread can change the condition",
+         "Because waiting is illegal",
+         "To reset the count"
+        ],
+        "answer": 1
+       },
+       "hint": "If you keep the key while you sleep, can anyone else get in?",
+       "leak": [
+        "released",
+        "reacquired"
+       ]
       },
       {
        "stem": "Why recheck the condition in a loop after waking?",
@@ -307,7 +847,22 @@
         "It is not needed"
        ],
        "answer": 0,
-       "explanation": "Another thread may have consumed the item first."
+       "explanation": "Another thread may have consumed the item first.",
+       "g": 3,
+       "followup": {
+        "stem": "Which code is safer after a wait on a condition variable?",
+        "options": [
+         "if (condition) wait",
+         "while (!condition) wait",
+         "wait once, then continue",
+         "no check at all"
+        ],
+        "answer": 1
+       },
+       "hint": "Being woken up does not prove anything.",
+       "leak": [
+        "spurious"
+       ]
       },
       {
        "stem": "A condition variable is always paired with what?",
@@ -318,7 +873,22 @@
         "A file"
        ],
        "answer": 1,
-       "explanation": "The mutex protects the shared condition."
+       "explanation": "The mutex protects the shared condition.",
+       "g": 3,
+       "followup": {
+        "stem": "Why is the condition checked while holding the mutex?",
+        "options": [
+         "The condition is shared data",
+         "It is faster",
+         "The kernel requires it for printing",
+         "It is not"
+        ],
+        "answer": 0
+       },
+       "hint": "The condition lives in shared memory.",
+       "leak": [
+        "mutex"
+       ]
       }
      ]
     }
@@ -329,7 +899,7 @@
    "pieces": [
     {
      "title": "Deadlocks",
-     "content_text": "A ==deadlock== happens when each thread in a group holds a resource and waits for one held by another, so nobody can move.\n\n## Four conditions\nDeadlock needs all four at once: ==mutual exclusion==, hold and wait, no preemption, and circular wait.\n\n## Prevention\nBreak any one condition. The most practical is to ==acquire locks in a fixed global order==, which makes circular wait impossible.",
+     "content_text": "A ==deadlock== happens when each thread in a group holds a resource and waits for one held by another, so nobody can move.\n\n## Four conditions\nDeadlock needs all four at once: ==mutual exclusion==, hold and wait, no preemption, and circular wait.\n\n## Prevention\nBreak any one condition. The most practical is to ==acquire locks in a fixed global order==, which makes circular wait impossible.\n\n## Detection and recovery\nInstead of preventing deadlock, the OS can let it happen and look for ==cycles in the wait-for graph==. To recover it can ==abort a thread or take a lock away==.\n\n## Avoidance\nThe ==banker's algorithm== grants a request only if the system stays in a ==safe state==, one where every thread can still finish in some order.",
      "questions": [
       {
        "stem": "What is a deadlock?",
@@ -340,7 +910,22 @@
         "A crashed process"
        ],
        "answer": 0,
-       "explanation": "Each holds something another needs."
+       "explanation": "Each holds something another needs.",
+       "g": 0,
+       "followup": {
+        "stem": "Which situation is a deadlock?",
+        "options": [
+         "A thread runs slowly",
+         "Two threads each wait for a lock the other holds",
+         "A thread waits for disk",
+         "A thread exits early"
+        ],
+        "answer": 1
+       },
+       "hint": "Two cars at a narrow bridge, both waiting.",
+       "leak": [
+        "cycle"
+       ]
       },
       {
        "stem": "Which is NOT one of the four deadlock conditions?",
@@ -351,7 +936,22 @@
         "No preemption"
        ],
        "answer": 2,
-       "explanation": "Round robin is a scheduling policy."
+       "explanation": "Round robin is a scheduling policy.",
+       "g": 1,
+       "followup": {
+        "stem": "Which is one of the four deadlock conditions?",
+        "options": [
+         "Round robin",
+         "Hold and wait",
+         "Paging",
+         "Aging"
+        ],
+        "answer": 1
+       },
+       "hint": "Mutual exclusion, no preemption, and two more.",
+       "leak": [
+        "round robin"
+       ]
       },
       {
        "stem": "Acquiring locks in a fixed global order breaks which condition?",
@@ -362,7 +962,22 @@
         "Circular wait"
        ],
        "answer": 3,
-       "explanation": "A fixed order means no cycle can form."
+       "explanation": "A fixed order means no cycle can form.",
+       "g": 2,
+       "followup": {
+        "stem": "If every thread takes lock 1 before lock 2, why can no cycle form?",
+        "options": [
+         "Nobody can hold lock 2 while waiting for lock 1",
+         "Locks become faster",
+         "Only one thread runs",
+         "Locks are released early"
+        ],
+        "answer": 0
+       },
+       "hint": "Everyone climbs the same ladder in the same direction.",
+       "leak": [
+        "circular"
+       ]
       },
       {
        "stem": "Thread A holds lock 1 and waits for lock 2. Thread B holds lock 2 and waits for lock 1. What is this?",
@@ -373,7 +988,126 @@
         "Convoy effect"
        ],
        "answer": 1,
-       "explanation": "A classic two thread cycle."
+       "explanation": "A classic two thread cycle.",
+       "g": 0,
+       "followup": {
+        "stem": "How could A and B avoid this?",
+        "options": [
+         "Take the locks in the same order",
+         "Run on more cores",
+         "Use bigger locks",
+         "Sleep longer"
+        ],
+        "answer": 0
+       },
+       "hint": "Each holds what the other wants.",
+       "leak": [
+        "deadlock"
+       ]
+      },
+      {
+       "stem": "How can the OS detect a deadlock?",
+       "options": [
+        "Count threads",
+        "Look for a cycle in the wait-for graph",
+        "Check disk space",
+        "Measure CPU heat"
+       ],
+       "answer": 1,
+       "explanation": "A cycle of threads waiting on each other is a deadlock.",
+       "g": 3,
+       "followup": {
+        "stem": "What does an edge from A to B mean in a wait-for graph?",
+        "options": [
+         "A waits for something B holds",
+         "A created B",
+         "A is faster than B",
+         "A shares memory with B"
+        ],
+        "answer": 0
+       },
+       "hint": "Draw who waits for whom.",
+       "leak": [
+        "cycle"
+       ]
+      },
+      {
+       "stem": "Which is a way to recover from deadlock?",
+       "options": [
+        "Add more disk",
+        "Abort one of the threads",
+        "Raise every priority",
+        "Restart the scheduler only"
+       ],
+       "answer": 1,
+       "explanation": "Breaking the cycle requires taking something away.",
+       "g": 3,
+       "followup": {
+        "stem": "Why does aborting one thread end the deadlock?",
+        "options": [
+         "It frees the locks it held",
+         "It speeds up the CPU",
+         "It clears the TLB",
+         "It does not"
+        ],
+        "answer": 0
+       },
+       "hint": "Someone has to give up what they hold.",
+       "leak": [
+        "abort"
+       ]
+      },
+      {
+       "stem": "What does the banker's algorithm check before granting a request?",
+       "options": [
+        "That the system stays in a safe state",
+        "That the disk is empty",
+        "That the thread is short",
+        "That no thread is waiting"
+       ],
+       "answer": 0,
+       "explanation": "It grants only requests that keep a safe order possible.",
+       "g": 4,
+       "followup": {
+        "stem": "What is a safe state?",
+        "options": [
+         "No thread holds a lock",
+         "Every thread can finish in some order",
+         "The CPU is idle",
+         "All memory is free"
+        ],
+        "answer": 1
+       },
+       "hint": "Only lend if everyone can still be paid back.",
+       "leak": [
+        "safe"
+       ]
+      },
+      {
+       "stem": "Hold and wait means what?",
+       "options": [
+        "A thread holds one resource while waiting for another",
+        "A thread waits forever for the CPU",
+        "A thread holds the CPU",
+        "Two threads share a lock"
+       ],
+       "answer": 0,
+       "explanation": "Holding something while asking for more.",
+       "g": 1,
+       "followup": {
+        "stem": "How can a system break hold and wait?",
+        "options": [
+         "Request all resources at once",
+         "Use round robin",
+         "Add cores",
+         "Use more memory"
+        ],
+        "answer": 0
+       },
+       "hint": "Holding and asking at the same time.",
+       "leak": [
+        "holds"
+       ]
       }
      ]
     }
@@ -383,8 +1117,8 @@
    "title": "Main Memory",
    "pieces": [
     {
-     "title": "Address spaces",
-     "content_text": "Programs use ==logical addresses==. The memory management unit translates them to physical addresses at run time.\n\n## Contiguous allocation\nGiving each process one block of memory is simple, but free memory breaks into small holes. This is ==external fragmentation==.\n\n## Paging\nPaging splits memory into equal ==frames== and processes into equal pages, so any page can go in any frame and external fragmentation disappears.",
+     "title": "Main Memory",
+     "content_text": "Programs use ==logical addresses==. The memory management unit translates them to physical addresses at run time.\n\n## Contiguous allocation\nGiving each process one block of memory is simple, but free memory breaks into small holes. This is ==external fragmentation==.\n\n## Paging\nPaging splits memory into equal ==frames== and processes into equal pages, so any page can go in any frame and external fragmentation disappears.\n\n## Page tables\nEach process has a ==page table== that maps page numbers to frame numbers. A logical address is split into a ==page number and an offset==; the offset stays the same after translation.\n\n## Internal fragmentation\nPages have a fixed size, so the last page of a process is usually not full. That wasted space inside a page is ==internal fragmentation==.",
      "questions": [
       {
        "stem": "Which hardware translates logical addresses to physical ones?",
@@ -395,7 +1129,22 @@
         "The TLB alone"
        ],
        "answer": 0,
-       "explanation": "The memory management unit does the translation."
+       "explanation": "The memory management unit does the translation.",
+       "g": 0,
+       "followup": {
+        "stem": "What address does a running program use?",
+        "options": [
+         "A physical address",
+         "A logical address",
+         "A disk address",
+         "A network address"
+        ],
+        "answer": 1
+       },
+       "hint": "Programs never see real memory addresses.",
+       "leak": [
+        "mmu"
+       ]
       },
       {
        "stem": "Free memory scattered in small unusable holes is called what?",
@@ -406,7 +1155,22 @@
         "Paging"
        ],
        "answer": 1,
-       "explanation": "External fragmentation comes from variable sized allocation."
+       "explanation": "External fragmentation comes from variable sized allocation.",
+       "g": 1,
+       "followup": {
+        "stem": "Why does contiguous allocation create holes?",
+        "options": [
+         "Processes of different sizes come and go",
+         "Pages are fixed size",
+         "The disk is full",
+         "The cache is small"
+        ],
+        "answer": 0
+       },
+       "hint": "Parking cars of different lengths, then some leave.",
+       "leak": [
+        "external"
+       ]
       },
       {
        "stem": "How does paging remove external fragmentation?",
@@ -417,7 +1181,22 @@
         "It gives each process one block"
        ],
        "answer": 0,
-       "explanation": "Equal sizes mean no awkward holes between allocations."
+       "explanation": "Equal sizes mean no awkward holes between allocations.",
+       "g": 2,
+       "followup": {
+        "stem": "With paging, does a process need one continuous block of physical memory?",
+        "options": [
+         "Yes",
+         "No, its pages can be anywhere",
+         "Only on Unix",
+         "Only for code"
+        ],
+        "answer": 1
+       },
+       "hint": "All the pieces are the same size.",
+       "leak": [
+        "same size"
+       ]
       },
       {
        "stem": "In paging, physical memory is divided into what?",
@@ -428,7 +1207,126 @@
         "Blocks of random size"
        ],
        "answer": 1,
-       "explanation": "Pages map to frames."
+       "explanation": "Pages map to frames.",
+       "g": 2,
+       "followup": {
+        "stem": "Logical memory in paging is divided into what?",
+        "options": [
+         "Frames",
+         "Pages",
+         "Segments",
+         "Blocks"
+        ],
+        "answer": 1
+       },
+       "hint": "Pages go into these.",
+       "leak": [
+        "frames"
+       ]
+      },
+      {
+       "stem": "What does a page table map?",
+       "options": [
+        "Page numbers to frame numbers",
+        "Files to inodes",
+        "Threads to cores",
+        "Names to addresses"
+       ],
+       "answer": 0,
+       "explanation": "Each process's page table maps its pages to frames.",
+       "g": 3,
+       "followup": {
+        "stem": "Who has a page table?",
+        "options": [
+         "Only the kernel",
+         "Each process",
+         "Each file",
+         "Each core only"
+        ],
+        "answer": 1
+       },
+       "hint": "From the process's view to the real memory.",
+       "leak": [
+        "frame"
+       ]
+      },
+      {
+       "stem": "What part of a logical address stays the same after translation?",
+       "options": [
+        "The page number",
+        "The offset",
+        "Both parts",
+        "Neither"
+       ],
+       "answer": 1,
+       "explanation": "Only the page number is translated; the offset is kept.",
+       "g": 3,
+       "followup": {
+        "stem": "A logical address is split into which two parts?",
+        "options": [
+         "Page number and offset",
+         "Frame and disk block",
+         "Segment and file",
+         "Core and thread"
+        ],
+        "answer": 0
+       },
+       "hint": "Position inside the page does not change.",
+       "leak": [
+        "offset"
+       ]
+      },
+      {
+       "stem": "Wasted space inside the last, partly full page is called what?",
+       "options": [
+        "External fragmentation",
+        "Internal fragmentation",
+        "Thrashing",
+        "A page fault"
+       ],
+       "answer": 1,
+       "explanation": "It is inside an allocated unit, so it is internal.",
+       "g": 4,
+       "followup": {
+        "stem": "Which kind of fragmentation does paging still have?",
+        "options": [
+         "External",
+         "Internal",
+         "None",
+         "Both equally"
+        ],
+        "answer": 1
+       },
+       "hint": "The space is inside something already handed out.",
+       "leak": [
+        "internal"
+       ]
+      },
+      {
+       "stem": "Contiguous allocation gives each process what?",
+       "options": [
+        "One continuous block of memory",
+        "Pages spread anywhere",
+        "Only disk space",
+        "A thread pool"
+       ],
+       "answer": 0,
+       "explanation": "Contiguous means one unbroken range.",
+       "g": 1,
+       "followup": {
+        "stem": "What problem does contiguous allocation lead to over time?",
+        "options": [
+         "External fragmentation",
+         "Starvation",
+         "Deadlock",
+         "Thrashing"
+        ],
+        "answer": 0
+       },
+       "hint": "One unbroken piece.",
+       "leak": [
+        "continuous"
+       ]
       }
      ]
     }
@@ -438,8 +1336,8 @@
    "title": "Virtual Memory",
    "pieces": [
     {
-     "title": "Pages and page faults",
-     "content_text": "Every process sees its own private address space. The hardware splits it into fixed-size ==pages== and maps each one to a frame of real memory.\n\n## Page faults\nA page that is not in memory causes a ==page fault== when touched. The system loads it from disk, updates the page table, and runs the same instruction again.\n\n## The TLB\nReading the page table on every access would be slow, so the CPU keeps recent translations in a small cache called the ==TLB==.",
+     "title": "Virtual Memory",
+     "content_text": "Every process sees its own private address space. The hardware splits it into fixed-size ==pages== and maps each one to a frame of real memory.\n\n## Page faults\nA page that is not in memory causes a ==page fault== when touched. The system loads it from disk, updates the page table, and runs the same instruction again.\n\n## The TLB\nReading the page table on every access would be slow, so the CPU keeps recent translations in a small cache called the ==TLB==.\n\n## Replacement\nWhen memory is full and a new page must come in, the system ==evicts== an old one.\n\n## LRU\nEvicting the ==least recently used== page works well because recent pages are likely to be used again soon.\n\n## Thrashing\nIf processes need more pages than fit in memory, the system spends most of its time moving pages in and out. This is ==thrashing==, and the fix is to run fewer processes at once.\n\n## Copy on write\nAfter a fork, parent and child could copy every page, but most pages are never changed.\n\nWith ==copy on write==, both share the same frames, marked read only. Only when one of them ==writes== to a page does the system make a private copy of that page.\n\nThis makes fork fast and saves memory, especially when the child soon calls exec and replaces its memory anyway.",
      "questions": [
       {
        "stem": "What happens when a process touches a page that is on disk?",
@@ -450,7 +1348,22 @@
         "The page is deleted"
        ],
        "answer": 1,
-       "explanation": "The OS handles the fault, then retries."
+       "explanation": "The OS handles the fault, then retries.",
+       "g": 1,
+       "followup": {
+        "stem": "After the page is loaded, what happens to the instruction that faulted?",
+        "options": [
+         "It is skipped",
+         "It runs again",
+         "The process ends",
+         "It runs on another core"
+        ],
+        "answer": 1
+       },
+       "hint": "The CPU tries once more.",
+       "leak": [
+        "page fault"
+       ]
       },
       {
        "stem": "What does the TLB cache?",
@@ -461,7 +1374,22 @@
         "Disk blocks"
        ],
        "answer": 1,
-       "explanation": "It avoids walking the page table on every access."
+       "explanation": "It avoids walking the page table on every access.",
+       "g": 2,
+       "followup": {
+        "stem": "What happens on a TLB miss?",
+        "options": [
+         "The process crashes",
+         "The page table is read and the TLB updated",
+         "The disk is read",
+         "Nothing"
+        ],
+        "answer": 1
+       },
+       "hint": "A small fast memory for something read very often.",
+       "leak": [
+        "translations"
+       ]
       },
       {
        "stem": "Virtual memory gives each process what?",
@@ -472,7 +1400,22 @@
         "Direct access to physical addresses"
        ],
        "answer": 0,
-       "explanation": "Each process sees addresses starting from zero, isolated from others."
+       "explanation": "Each process sees addresses starting from zero, isolated from others.",
+       "g": 0,
+       "followup": {
+        "stem": "Can a process read another process's memory directly?",
+        "options": [
+         "Yes",
+         "No, each has its own address space",
+         "Only the parent",
+         "Only after a fault"
+        ],
+        "answer": 1
+       },
+       "hint": "Everyone thinks they own the whole house.",
+       "leak": [
+        "private"
+       ]
       },
       {
        "stem": "Why is the TLB needed?",
@@ -483,14 +1426,23 @@
         "Threads share stacks"
        ],
        "answer": 0,
-       "explanation": "The TLB makes most translations a fast cache hit."
-      }
-     ]
-    },
-    {
-     "title": "Replacement",
-     "content_text": "When memory is full and a new page must come in, the system ==evicts== an old one.\n\n## LRU\nEvicting the ==least recently used== page works well because recent pages are likely to be used again soon.\n\n## Thrashing\nIf processes need more pages than fit in memory, the system spends most of its time moving pages in and out. This is ==thrashing==, and the fix is to run fewer processes at once.",
-     "questions": [
+       "explanation": "The TLB makes most translations a fast cache hit.",
+       "g": 2,
+       "followup": {
+        "stem": "How many extra memory reads would every access need without a TLB, for a one level page table?",
+        "options": [
+         "None",
+         "One",
+         "Ten",
+         "It depends on the disk"
+        ],
+        "answer": 1
+       },
+       "hint": "Translation itself needs memory.",
+       "leak": [
+        "slow"
+       ]
+      },
       {
        "stem": "Which page does LRU evict?",
        "options": [
@@ -500,18 +1452,22 @@
         "The largest page"
        ],
        "answer": 1,
-       "explanation": "LRU relies on recent use predicting future use."
-      },
-      {
-       "stem": "Why does LRU work well in practice?",
-       "options": [
-        "Programs tend to reuse recently used pages",
-        "Pages are all the same",
-        "Disks are fast",
-        "It never evicts"
-       ],
-       "answer": 0,
-       "explanation": "This is locality of reference."
+       "explanation": "LRU relies on recent use predicting future use.",
+       "g": 4,
+       "followup": {
+        "stem": "LRU keeps which pages in memory?",
+        "options": [
+         "The oldest loaded",
+         "The most recently used",
+         "The largest",
+         "Random ones"
+        ],
+        "answer": 1
+       },
+       "hint": "Throw out what you have not touched for longest.",
+       "leak": [
+        "least recently"
+       ]
       },
       {
        "stem": "The system spends most of its time paging instead of working. What is this?",
@@ -522,25 +1478,23 @@
         "Fragmentation"
        ],
        "answer": 1,
-       "explanation": "Thrashing happens when working sets exceed memory."
+       "explanation": "Thrashing happens when working sets exceed memory.",
+       "g": 5,
+       "followup": {
+        "stem": "What causes thrashing?",
+        "options": [
+         "Too little disk",
+         "Processes need more frames than exist",
+         "Too many cores",
+         "A fast TLB"
+        ],
+        "answer": 1
+       },
+       "hint": "Everyone keeps pushing the others' pages out.",
+       "leak": [
+        "thrashing"
+       ]
       },
-      {
-       "stem": "A good fix for thrashing is what?",
-       "options": [
-        "Run fewer processes at once",
-        "Shorten time slices",
-        "Add more threads",
-        "Disable the TLB"
-       ],
-       "answer": 0,
-       "explanation": "Fewer processes means their working sets fit."
-      }
-     ]
-    },
-    {
-     "title": "Copy on write",
-     "content_text": "After a fork, parent and child could copy every page, but most pages are never changed.\n\nWith ==copy on write==, both share the same frames, marked read only. Only when one of them ==writes== to a page does the system make a private copy of that page.\n\nThis makes fork fast and saves memory, especially when the child soon calls exec and replaces its memory anyway.",
-     "questions": [
       {
        "stem": "What does copy on write share after fork?",
        "options": [
@@ -550,7 +1504,22 @@
         "Only open files"
        ],
        "answer": 1,
-       "explanation": "Pages are shared until written."
+       "explanation": "Pages are shared until written.",
+       "g": 6,
+       "followup": {
+        "stem": "Why are shared pages marked read only?",
+        "options": [
+         "So a write traps and a copy can be made",
+         "To save power",
+         "To block reads",
+         "To speed up exec"
+        ],
+        "answer": 0
+       },
+       "hint": "Sharing is fine until someone changes something.",
+       "leak": [
+        "read only"
+       ]
       },
       {
        "stem": "When is a private copy of a page made?",
@@ -561,29 +1530,22 @@
         "Never"
        ],
        "answer": 1,
-       "explanation": "The write triggers a fault that makes the copy."
-      },
-      {
-       "stem": "Why is copy on write especially useful before exec?",
-       "options": [
-        "exec replaces memory, so copying first would be wasted",
-        "exec needs more memory",
-        "exec disables paging",
-        "It is not useful"
-       ],
-       "answer": 0,
-       "explanation": "The copied pages would be thrown away."
-      },
-      {
-       "stem": "What is the main benefit of copy on write?",
-       "options": [
-        "Faster fork and less memory use",
-        "Stronger encryption",
-        "Fewer threads",
-        "Bigger pages"
-       ],
-       "answer": 0,
-       "explanation": "Only modified pages are ever copied."
+       "explanation": "The write triggers a fault that makes the copy.",
+       "g": 6,
+       "followup": {
+        "stem": "If neither process writes after fork, how many copies of a page exist?",
+        "options": [
+         "Two",
+         "One",
+         "Zero",
+         "Four"
+        ],
+        "answer": 1
+       },
+       "hint": "Copies are made lazily.",
+       "leak": [
+        "writes"
+       ]
       }
      ]
     }
@@ -593,8 +1555,8 @@
    "title": "Storage",
    "pieces": [
     {
-     "title": "Disks and SSDs",
-     "content_text": "Hard disks read data with a moving head, so ==seek time== dominates and random access is slow. Schedulers reorder requests to reduce head movement.\n\nSSDs have no moving parts, so ==random reads are fast==. But flash must be erased in large blocks before rewriting, so SSDs spread writes out with ==wear leveling==.",
+     "title": "Storage",
+     "content_text": "Hard disks read data with a moving head, so ==seek time== dominates and random access is slow. Schedulers reorder requests to reduce head movement.\n\nSSDs have no moving parts, so ==random reads are fast==. But flash must be erased in large blocks before rewriting, so SSDs spread writes out with ==wear leveling==.\n\n## RAID\n==RAID 1== mirrors every block on two disks, so one disk can fail without losing data. ==RAID 0== stripes blocks across disks for speed but has no redundancy. RAID 5 stores ==parity== so any one disk can be rebuilt.\n\n## Caching writes\nThe OS keeps recently used blocks in a ==buffer cache== in memory. Writes can wait there and be flushed later, which is fast but ==loses data on a crash== unless the program asks for a sync.",
      "questions": [
       {
        "stem": "What usually dominates hard disk access time?",
@@ -605,7 +1567,22 @@
         "Cache size"
        ],
        "answer": 0,
-       "explanation": "Moving the head is slow."
+       "explanation": "Moving the head is slow.",
+       "g": 0,
+       "followup": {
+        "stem": "What is seek time?",
+        "options": [
+         "Time to move the head to the right track",
+         "Time to send data over USB",
+         "Time to spin up the disk",
+         "Time to check errors"
+        ],
+        "answer": 0
+       },
+       "hint": "A moving arm has to travel.",
+       "leak": [
+        "seek"
+       ]
       },
       {
        "stem": "Why are random reads fast on SSDs?",
@@ -616,7 +1593,22 @@
         "They cache everything"
        ],
        "answer": 0,
-       "explanation": "There is no head to move."
+       "explanation": "There is no head to move.",
+       "g": 0,
+       "followup": {
+        "stem": "What is the main cost of a random read on a hard disk?",
+        "options": [
+         "Moving the head and waiting for rotation",
+         "Flash wear",
+         "Encryption",
+         "The file name"
+        ],
+        "answer": 0
+       },
+       "hint": "Nothing has to move.",
+       "leak": [
+        "moving parts"
+       ]
       },
       {
        "stem": "What does wear leveling do?",
@@ -627,7 +1619,22 @@
         "Encrypts the disk"
        ],
        "answer": 0,
-       "explanation": "Flash blocks wear out after many erases."
+       "explanation": "Flash blocks wear out after many erases.",
+       "g": 0,
+       "followup": {
+        "stem": "Why is wear leveling needed?",
+        "options": [
+         "Flash blocks survive only so many writes",
+         "Disks spin too fast",
+         "Files are too large",
+         "To speed up seeks"
+        ],
+        "answer": 0
+       },
+       "hint": "Do not wear out one spot.",
+       "leak": [
+        "spreads"
+       ]
       },
       {
        "stem": "Disk schedulers reorder requests mainly to reduce what?",
@@ -638,7 +1645,127 @@
         "Thread count"
        ],
        "answer": 0,
-       "explanation": "Fewer long seeks means more throughput."
+       "explanation": "Fewer long seeks means more throughput.",
+       "g": 0,
+       "followup": {
+        "stem": "Why does request order matter less on an SSD?",
+        "options": [
+         "SSDs have no head to move",
+         "SSDs are bigger",
+         "SSDs use more power",
+         "SSDs cache everything"
+        ],
+        "answer": 0
+       },
+       "hint": "Think of an elevator stopping on floors in order.",
+       "leak": [
+        "head movement"
+       ]
+      },
+      {
+       "stem": "RAID 1 protects data by doing what?",
+       "options": [
+        "Striping blocks",
+        "Mirroring every block on two disks",
+        "Compressing data",
+        "Encrypting data"
+       ],
+       "answer": 1,
+       "explanation": "Mirroring keeps a full copy on a second disk.",
+       "g": 1,
+       "followup": {
+        "stem": "What happens to data in RAID 1 if one disk fails?",
+        "options": [
+         "It is lost",
+         "It is still on the other disk",
+         "Half is lost",
+         "It must be rebuilt from parity"
+        ],
+        "answer": 1
+       },
+       "hint": "Two of everything.",
+       "leak": [
+        "mirror",
+        "mirroring"
+       ]
+      },
+      {
+       "stem": "What does RAID 0 give up for speed?",
+       "options": [
+        "Capacity",
+        "Redundancy",
+        "Read speed",
+        "Write speed"
+       ],
+       "answer": 1,
+       "explanation": "RAID 0 stripes data with no copy, so one failure loses data.",
+       "g": 1,
+       "followup": {
+        "stem": "Why is RAID 0 faster?",
+        "options": [
+         "Blocks are spread so disks work in parallel",
+         "It skips writes",
+         "It uses SSDs only",
+         "It compresses"
+        ],
+        "answer": 0
+       },
+       "hint": "Fast, but nothing to fall back on.",
+       "leak": [
+        "redundancy"
+       ]
+      },
+      {
+       "stem": "What does the buffer cache keep in memory?",
+       "options": [
+        "Recently used disk blocks",
+        "Process ids",
+        "The page table",
+        "Passwords"
+       ],
+       "answer": 0,
+       "explanation": "Recent blocks are kept to avoid slow disk access.",
+       "g": 2,
+       "followup": {
+        "stem": "Why are cached writes risky?",
+        "options": [
+         "They can be lost in a crash before flushing",
+         "They are slower",
+         "They wear the CPU",
+         "They need RAID"
+        ],
+        "answer": 0
+       },
+       "hint": "Memory is faster than disk.",
+       "leak": [
+        "buffer"
+       ]
+      },
+      {
+       "stem": "How can a program make sure its data is on disk?",
+       "options": [
+        "Close the window",
+        "Ask for a sync",
+        "Use a bigger file",
+        "Rename the file"
+       ],
+       "answer": 1,
+       "explanation": "A sync forces cached writes to the disk.",
+       "g": 2,
+       "followup": {
+        "stem": "Without a sync, where may a write still be?",
+        "options": [
+         "Only in the buffer cache",
+         "In the TLB",
+         "In the CPU registers",
+         "Nowhere"
+        ],
+        "answer": 0
+       },
+       "hint": "There is a call that forces the flush.",
+       "leak": [
+        "sync"
+       ]
       }
      ]
     }
@@ -648,8 +1775,8 @@
    "title": "File Systems",
    "pieces": [
     {
-     "title": "Files and directories",
-     "content_text": "A file system maps names to data on disk. Each file has metadata in a structure like an ==inode==: size, owner, permissions, and where its blocks are.\n\nDirectories are files that map names to inodes. A ==hard link== is a second name for the same inode.\n\nTo survive crashes, many file systems use a ==journal==: they write what they are about to change first, so they can replay or discard it after a crash.",
+     "title": "File Systems",
+     "content_text": "A file system maps names to data on disk. Each file has metadata in a structure like an ==inode==: size, owner, permissions, and where its blocks are.\n\nDirectories are files that map names to inodes. A ==hard link== is a second name for the same inode.\n\nTo survive crashes, many file systems use a ==journal==: they write what they are about to change first, so they can replay or discard it after a crash.\n\n## Opening a file\nOpening a file walks the path one directory at a time and returns a ==file descriptor==, a small number the process uses for later reads and writes.\n\n## Soft links\nA ==symbolic link== stores a path, not an inode. If the target is deleted, the link ==dangles==. A hard link keeps the file alive until ==the last name is removed==.",
      "questions": [
       {
        "stem": "What does an inode store?",
@@ -660,7 +1787,22 @@
         "The CPU state"
        ],
        "answer": 0,
-       "explanation": "Names live in directories; inodes hold metadata."
+       "explanation": "Names live in directories; inodes hold metadata.",
+       "g": 0,
+       "followup": {
+        "stem": "What does an inode NOT store?",
+        "options": [
+         "The file's size",
+         "The file's name",
+         "Block locations",
+         "Permissions"
+        ],
+        "answer": 1
+       },
+       "hint": "Everything about the file except one thing a directory keeps.",
+       "leak": [
+        "metadata"
+       ]
       },
       {
        "stem": "What is a hard link?",
@@ -671,7 +1813,23 @@
         "A deleted file"
        ],
        "answer": 0,
-       "explanation": "Both names point to the same data."
+       "explanation": "Both names point to the same data.",
+       "g": 0,
+       "followup": {
+        "stem": "When is a file's data actually freed?",
+        "options": [
+         "When any name is removed",
+         "When the last link is removed",
+         "When it is opened",
+         "Never"
+        ],
+        "answer": 1
+       },
+       "hint": "Two names, one file.",
+       "leak": [
+        "inode",
+        "same inode"
+       ]
       },
       {
        "stem": "Why do file systems keep a journal?",
@@ -682,7 +1840,23 @@
         "To store passwords"
        ],
        "answer": 0,
-       "explanation": "The journal records intended changes first."
+       "explanation": "The journal records intended changes first.",
+       "g": 0,
+       "followup": {
+        "stem": "What does the journal record?",
+        "options": [
+         "Planned changes before they are applied",
+         "Every read",
+         "User passwords",
+         "Only file names"
+        ],
+        "answer": 0
+       },
+       "hint": "Write down what you are about to do.",
+       "leak": [
+        "recover",
+        "crash"
+       ]
       },
       {
        "stem": "A directory maps names to what?",
@@ -693,7 +1867,126 @@
         "Sockets"
        ],
        "answer": 0,
-       "explanation": "Directories are name to inode tables."
+       "explanation": "Directories are name to inode tables.",
+       "g": 0,
+       "followup": {
+        "stem": "What is a directory itself?",
+        "options": [
+         "A special file listing names and inode numbers",
+         "A disk partition",
+         "A process",
+         "A cache"
+        ],
+        "answer": 0
+       },
+       "hint": "A phone book for files.",
+       "leak": [
+        "inodes"
+       ]
+      },
+      {
+       "stem": "What does opening a file return?",
+       "options": [
+        "The inode number",
+        "A file descriptor",
+        "The file's size",
+        "A process id"
+       ],
+       "answer": 1,
+       "explanation": "The process uses the file descriptor for later calls.",
+       "g": 1,
+       "followup": {
+        "stem": "Why use a file descriptor instead of the path on every read?",
+        "options": [
+         "The path walk is done only once",
+         "Paths are secret",
+         "Descriptors are longer",
+         "Reads need no kernel"
+        ],
+        "answer": 0
+       },
+       "hint": "A small number handed back to the process.",
+       "leak": [
+        "descriptor"
+       ]
+      },
+      {
+       "stem": "What does a symbolic link store?",
+       "options": [
+        "An inode",
+        "A path",
+        "The file's data",
+        "A file descriptor"
+       ],
+       "answer": 1,
+       "explanation": "A symbolic link is a small file holding a path.",
+       "g": 2,
+       "followup": {
+        "stem": "What happens to a symbolic link when its target is deleted?",
+        "options": [
+         "It is deleted too",
+         "It dangles and points to nothing",
+         "It becomes a hard link",
+         "It keeps the data"
+        ],
+        "answer": 1
+       },
+       "hint": "It points by name, not by inode.",
+       "leak": [
+        "path"
+       ]
+      },
+      {
+       "stem": "A file has two hard links and one is removed. What happens?",
+       "options": [
+        "The data is freed",
+        "The file stays reachable through the other name",
+        "Both names vanish",
+        "The file becomes a symbolic link"
+       ],
+       "answer": 1,
+       "explanation": "Data is freed only when the last link is removed.",
+       "g": 2,
+       "followup": {
+        "stem": "What counts how many names a file has?",
+        "options": [
+         "The link count in the inode",
+         "The directory size",
+         "The file descriptor",
+         "The journal"
+        ],
+        "answer": 0
+       },
+       "hint": "Count the names left.",
+       "leak": [
+        "last"
+       ]
+      },
+      {
+       "stem": "Where is a file's name stored?",
+       "options": [
+        "In the inode",
+        "In the directory entry",
+        "In the data blocks",
+        "In the journal only"
+       ],
+       "answer": 1,
+       "explanation": "Names live in directories; inodes hold the rest.",
+       "g": 0,
+       "followup": {
+        "stem": "Can one inode have names in two directories?",
+        "options": [
+         "No",
+         "Yes, through hard links",
+         "Only for folders",
+         "Only for root"
+        ],
+        "answer": 1
+       },
+       "hint": "Not where the metadata is.",
+       "leak": [
+        "directory"
+       ]
       }
      ]
     }
@@ -704,7 +1997,7 @@
    "pieces": [
     {
      "title": "Protection",
-     "content_text": "The OS keeps processes from harming each other. The CPU runs in ==user mode== or ==kernel mode==; only the kernel can touch hardware directly, and programs ask it through ==system calls==.\n\nAccess rights decide who can do what with each resource. The ==principle of least privilege== says each program should get only the rights it needs.",
+     "content_text": "The OS keeps processes from harming each other. The CPU runs in ==user mode== or ==kernel mode==; only the kernel can touch hardware directly, and programs ask it through ==system calls==.\n\nAccess rights decide who can do what with each resource. The ==principle of least privilege== says each program should get only the rights it needs.\n\n## Access control\nAn ==access control list== keeps, for each file, who may read, write or run it. A ==capability== is the opposite: a token the user holds that proves the right to use an object.\n\n## Sandboxing\nA ==sandbox== runs a program with almost no rights, so even if it is attacked it cannot reach the rest of the system.",
      "questions": [
       {
        "stem": "How does a user program ask the kernel to do privileged work?",
@@ -715,7 +2008,22 @@
         "A semaphore"
        ],
        "answer": 0,
-       "explanation": "System calls switch into kernel mode safely."
+       "explanation": "System calls switch into kernel mode safely.",
+       "g": 0,
+       "followup": {
+        "stem": "What happens to the CPU mode during a system call?",
+        "options": [
+         "It switches to kernel mode, then back",
+         "It stays in user mode",
+         "It turns off",
+         "It switches cores"
+        ],
+        "answer": 0
+       },
+       "hint": "A formal request at a service counter.",
+       "leak": [
+        "system call"
+       ]
       },
       {
        "stem": "Which mode can access hardware directly?",
@@ -726,7 +2034,22 @@
         "Neither"
        ],
        "answer": 1,
-       "explanation": "Only kernel mode has full privileges."
+       "explanation": "Only kernel mode has full privileges.",
+       "g": 0,
+       "followup": {
+        "stem": "What happens if a user program runs a privileged instruction?",
+        "options": [
+         "It works",
+         "The CPU traps to the kernel",
+         "The disk fails",
+         "Nothing"
+        ],
+        "answer": 1
+       },
+       "hint": "Only one side holds the keys.",
+       "leak": [
+        "kernel"
+       ]
       },
       {
        "stem": "What does the principle of least privilege say?",
@@ -737,7 +2060,22 @@
         "Run everything in kernel mode"
        ],
        "answer": 0,
-       "explanation": "Smaller rights limit damage from bugs or attacks."
+       "explanation": "Smaller rights limit damage from bugs or attacks.",
+       "g": 0,
+       "followup": {
+        "stem": "Which follows least privilege?",
+        "options": [
+         "Run a web server as root",
+         "Run a web server as a user with only the access it needs",
+         "Give every user admin rights",
+         "Disable passwords"
+        ],
+        "answer": 1
+       },
+       "hint": "Only the keys you need.",
+       "leak": [
+        "only the rights"
+       ]
       },
       {
        "stem": "Why separate user mode and kernel mode?",
@@ -748,7 +2086,126 @@
         "To share stacks"
        ],
        "answer": 0,
-       "explanation": "The boundary protects the system."
+       "explanation": "The boundary protects the system.",
+       "g": 0,
+       "followup": {
+        "stem": "Without the two modes, what could a buggy program do?",
+        "options": [
+         "Nothing",
+         "Overwrite the OS or other programs",
+         "Run slower",
+         "Use less memory"
+        ],
+        "answer": 1
+       },
+       "hint": "A wall between apps and the core of the system.",
+       "leak": [
+        "buggy"
+       ]
+      },
+      {
+       "stem": "What does an access control list keep?",
+       "options": [
+        "For each object, who may do what with it",
+        "For each user, a password",
+        "The page table",
+        "File contents"
+       ],
+       "answer": 0,
+       "explanation": "An ACL is attached to the object.",
+       "g": 1,
+       "followup": {
+        "stem": "Where is an ACL attached?",
+        "options": [
+         "To the object",
+         "To the user",
+         "To the CPU",
+         "To the network"
+        ],
+        "answer": 0
+       },
+       "hint": "A guest list on the door.",
+       "leak": [
+        "who"
+       ]
+      },
+      {
+       "stem": "What is a capability?",
+       "options": [
+        "A list on a file",
+        "A token the user holds that proves a right",
+        "A CPU mode",
+        "A kind of thread"
+       ],
+       "answer": 1,
+       "explanation": "Capabilities travel with the user, not the object.",
+       "g": 1,
+       "followup": {
+        "stem": "How is a capability different from an ACL?",
+        "options": [
+         "The user holds it instead of the object",
+         "It is slower",
+         "It is only for disks",
+         "There is no difference"
+        ],
+        "answer": 0
+       },
+       "hint": "A ticket in your pocket.",
+       "leak": [
+        "token"
+       ]
+      },
+      {
+       "stem": "What does a sandbox do?",
+       "options": [
+        "Runs a program with very few rights",
+        "Speeds up a program",
+        "Backs up files",
+        "Shares memory"
+       ],
+       "answer": 0,
+       "explanation": "A sandbox limits damage from a compromised program.",
+       "g": 2,
+       "followup": {
+        "stem": "Why sandbox a browser tab?",
+        "options": [
+         "So an attacked page cannot reach the rest of the system",
+         "To load faster",
+         "To save memory",
+         "To share cookies"
+        ],
+        "answer": 0
+       },
+       "hint": "Play only inside the box.",
+       "leak": [
+        "few rights"
+       ]
+      },
+      {
+       "stem": "Which is a privileged operation?",
+       "options": [
+        "Adding two numbers",
+        "Talking to a device directly",
+        "Calling a function",
+        "Reading a local variable"
+       ],
+       "answer": 1,
+       "explanation": "Device access needs kernel mode.",
+       "g": 0,
+       "followup": {
+        "stem": "Who performs device access for a user program?",
+        "options": [
+         "The kernel, through a system call",
+         "The program directly",
+         "The compiler",
+         "The disk"
+        ],
+        "answer": 0
+       },
+       "hint": "Something only the kernel may do.",
+       "leak": [
+        "device"
+       ]
       }
      ]
     }
