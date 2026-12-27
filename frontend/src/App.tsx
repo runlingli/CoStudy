@@ -14,9 +14,12 @@ import Home from './pages/Home'
 import Import from './pages/Import'
 import Material from './pages/Material'
 import Play from './pages/Play'
+import { HomePage, FieldPage, TopicPage } from './pages/Explore'
+import RoomPage from './pages/Room'
+import './rooms.css'
 
 export interface Me {
-  user: { id: number; username: string }
+  user: { id: number; username: string; reliability?: number; adult?: number }
   partnership: {
     id: number
     status: string
@@ -139,12 +142,13 @@ function InviteBanner() {
   )
 }
 
-function Shell({ me, reload }: { me: Me; reload: () => void }) {
+// The older library flow (fixed partner, own materials) and the duel screen
+function LibraryShell({ me, reload }: { me: Me; reload: () => void }) {
   const nav = useNavigate()
   return (
     <div className="min-h-screen bg-white text-neutral-800">
       <header className="flex items-center justify-between border-b border-neutral-300 px-5 py-3 text-sm">
-        <Link to="/" className="font-semibold">
+        <Link to="/library" className="font-semibold">
           CoStudy
         </Link>
         <div className="text-neutral-500">
@@ -176,7 +180,7 @@ function Shell({ me, reload }: { me: Me; reload: () => void }) {
       <InviteBanner />
       <main className="mx-auto max-w-6xl px-5 py-6">
         <Routes>
-          <Route path="/" element={<Home me={me} />} />
+          <Route path="/library" element={<Home me={me} />} />
           <Route
             path="/onboarding/partner"
             element={<Partner reload={reload} />}
@@ -190,6 +194,13 @@ function Shell({ me, reload }: { me: Me; reload: () => void }) {
     </div>
   )
 }
+
+const viewer = (me: Me) => ({
+  id: me.user.id,
+  username: me.user.username,
+  reliability: me.user.reliability ?? 100,
+  adult: me.user.adult ?? 0,
+})
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
@@ -220,12 +231,14 @@ export default function App() {
     <BrowserRouter>
       {!me ? (
         <Login onAuthed={reload} />
-      ) : !me.partner ? (
-        <Routes>
-          <Route path="*" element={<Partner reload={reload} forced />} />
-        </Routes>
       ) : (
-        <Shell me={me} reload={reload} />
+        <Routes>
+          <Route path="/" element={<HomePage me={viewer(me)} />} />
+          <Route path="/f/:id" element={<FieldPage me={viewer(me)} />} />
+          <Route path="/t/:id" element={<TopicPage me={viewer(me)} />} />
+          <Route path="/room/:id" element={<RoomPage me={viewer(me)} />} />
+          <Route path="*" element={<LibraryShell me={me} reload={reload} />} />
+        </Routes>
       )}
     </BrowserRouter>
   )

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { api, getToken } from '../api'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export default function Play() {
   const { sid } = useParams()
+  // Opened from a room: results go back to the room instead of the library
+  const [sp] = useSearchParams()
+  const room = sp.get('room')
   const nav = useNavigate()
   const [st, setSt] = useState<any>(null)
   const [coPicks, setCoPicks] = useState<Record<number, number>>({})
@@ -282,7 +285,15 @@ export default function Play() {
           <p className="mt-1 text-sm text-green-700">已解锁下一节。</p>
         )}
         <div className="mt-5 flex gap-4 text-sm">
-          {mid && (
+          {room && (
+            <button
+              className="border border-neutral-800 bg-neutral-800 px-4 py-2 text-white"
+              onClick={() => nav(`/room/${room}`)}
+            >
+              Back to room
+            </button>
+          )}
+          {mid && !room && (
             <Link
               to={`/material/${mid}`}
               className="border border-neutral-800 bg-neutral-800 px-4 py-2 text-white"
@@ -384,7 +395,9 @@ export default function Play() {
         <div className="border border-neutral-200 p-4">
           <div className="mb-2 text-xs text-neutral-500">本节原文</div>
           <div className="h-[78vh] overflow-auto whitespace-pre-wrap text-sm text-neutral-700">
-            {st.piece.content_text || '（这一节还没抓到正文）'}
+            {(st.piece.content_text || '（这一节还没抓到正文）')
+              .replace(/==([^=]+)==/g, '$1')
+              .replace(/^## /gm, '')}
           </div>
         </div>
       ) : (
