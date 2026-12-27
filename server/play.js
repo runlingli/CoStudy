@@ -4,6 +4,7 @@ import {
   now,
   auth,
   myPartnership,
+  sessionPartnership,
   ensureParsed,
   completePiece,
   addPoints,
@@ -118,7 +119,7 @@ const SECONDS_PER_QUESTION = 60
 playRouter.post('/play/:sid/accept', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   if (s.status !== 'invited')
@@ -138,7 +139,7 @@ playRouter.post('/play/:sid/accept', auth, (req, res) => {
 playRouter.post('/play/:sid/leave', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.json({ ok: true }) // Already gone counts as success
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id) return res.json({ ok: true })
   // Remove my presence record
   db.prepare('DELETE FROM session_presence WHERE session_id=? AND user_id=?').run(s.id, req.userId)
@@ -171,7 +172,7 @@ playRouter.post('/play/:sid/leave', auth, (req, res) => {
 playRouter.post('/play/:sid/cancel', auth, (req, res) => {
   const s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   if (s.status !== 'invited')
@@ -187,7 +188,7 @@ const PRESENCE_WINDOW_MS = 8000
 playRouter.get('/play/:sid', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   // Heartbeat: mark me online
@@ -395,7 +396,7 @@ playRouter.get('/play/:sid', auth, (req, res) => {
 playRouter.post('/play/:sid/answer', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   s = autoFinalizeIfTimedOut(s, p)
@@ -475,7 +476,7 @@ playRouter.post('/play/:sid/answer', auth, (req, res) => {
 playRouter.post('/play/:sid/next', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   s = autoFinalizeIfTimedOut(s, p)
@@ -662,7 +663,7 @@ function autoFinalizeIfTimedOut(s, p) {
 playRouter.post('/play/:sid/finish', auth, (req, res) => {
   let s = db.prepare('SELECT * FROM play_sessions WHERE id=?').get(req.params.sid)
   if (!s) return res.status(404).json({ error: '对局不存在' })
-  const p = myPartnership(req.userId)
+  const p = sessionPartnership(req.userId, s)
   if (!p || s.partnership_id !== p.id)
     return res.status(403).json({ error: '无权访问' })
   s = autoFinalizeIfTimedOut(s, p)

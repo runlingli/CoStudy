@@ -20,6 +20,14 @@ export function myPartnership(userId) {
     .get(userId, userId)
 }
 
+// The pairing a play session belongs to, if this user is in it.
+// Room pairings mean one user can be in several pairings, so sessions look up their own.
+export function sessionPartnership(userId, session) {
+  if (!session) return myPartnership(userId)
+  const p = db.prepare('SELECT * FROM partnerships WHERE id=?').get(session.partnership_id)
+  return p && (p.user_a === userId || p.user_b === userId) ? p : null
+}
+
 // Points: add and return the new total
 export function addPoints(partnershipId, delta) {
   db.prepare('UPDATE partnerships SET points = points + ? WHERE id=?').run(

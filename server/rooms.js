@@ -1,0 +1,537 @@
+// Topics, chapters and rooms: pick a chapter, meet someone now or at a booked time,
+// read the chapter together, pick a scene, then play the duel.
+import express from 'express'
+import { db } from './db.js'
+import { auth, now } from './lib.js'
+import { loadPresets, importPreset } from './presets.js'
+
+export const roomsRouter = express.Router()
+
+export const FIELDS = [
+  ['cs', 'Computer Science'],
+  ['math', 'Math'],
+  ['sci', 'Science'],
+  ['lang', 'Languages'],
+  ['music', 'Music'],
+  ['art', 'Art'],
+  ['hist', 'History'],
+  ['biz', 'Business'],
+]
+export const SCENES = ['Arcane Hall', 'Sword Field', 'Cockpit', 'Old Scroll', 'Observatory']
+
+const MIN = 60 * 1000
+const SEEN_MS = 15 * 1000 // a host who polled within this window counts as present
+const NO_SHOW_MS = 10 * MIN // a booked partner this late counts as a no-show
+const LOW_SCORE = 60
+
+const topics = () => loadPresets().map((p) => ({ ...p, field: p.field || 'cs' }))
+const topicById = (id) => topics().find((t) => t.id === id)
+const ts = (s) => (s ? new Date(s).getTime() : 0)
+const user = (id) =>
+  id ? db.prepare('SELECT id,username,reliability FROM users WHERE id=?').get(id) : null
+
+function freshCode() {
+  for (;;) {
+    const code = String(Math.floor(1000 + Math.random() * 9000))
+    const used = db.prepare("SELECT 1 FROM rooms WHERE code=? AND stage!='closed'").get(code)
+    if (!used) return code
+  }
+}
+
+// Change a user's reliability once per room and reason, kept between 0 and 100
+export function adjustReliability(userId, roomId, delta, reason) {
+  const r = db
+    .prepare(
+      'INSERT OR IGNORE INTO reliability_log(user_id,room_id,delta,reason,created_at) VALUES(?,?,?,?,?)',
+    )
+    .run(userId, roomId, delta, reason, now())
+  if (!r.changes) return
+  db.prepare(
+    'UPDATE users SET reliability = MAX(0, MIN(100, reliability + ?)) WHERE id=?',
+  ).run(delta, userId)
+}
+
+// Rooms the user still has ahead of them (not closed, not finished)
+function activeRooms(userId) {
+  return db
+    .prepare(
+      "SELECT * FROM rooms WHERE (host_id=? OR guest_id=?) AND stage NOT IN ('closed') ORDER BY id DESC",
+    )
+    .all(userId, userId)
+}
+
+function liveRoom(topicId, chapter, excludeUser) {
+  const since = new Date(Date.now() - SEEN_MS).toISOString()
+  return db
+    .prepare(
+      "SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NULL AND guest_id IS NULL AND stage='lobby' AND host_here>=? AND host_id!=? ORDER BY id LIMIT 1",
+    )
+    .get(topicId, chapter, since, excludeUser || 0)
+}
+
+function bookedRooms(topicId, chapter, fromMs, toMs, excludeUser) {
+  return db
+    .prepare(
+      "SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NOT NULL AND guest_id IS NULL AND stage='lobby' AND starts_at>=? AND starts_at<? AND host_id!=? ORDER BY starts_at",
+    )
+    .all(
+      topicId,
+      chapter,
+      new Date(fromMs).toISOString(),
+      new Date(toMs).toISOString(),
+      excludeUser || 0,
+    )
+}
+
+// Pair the two people: a room pairing gets its own copy of the topic, every round open
+function pair(room) {
+  const r = db
+    .prepare(
+      "INSERT INTO partnerships(user_a,user_b,invite_code,status,kind,created_at) VALUES(?,?,NULL,'active','room',?)",
+    )
+    .run(room.host_id, room.guest_id, now())
+  const pid = Number(r.lastInsertRowid)
+  importPreset(room.topic_id, pid, room.host_id)
+  db.prepare("UPDATE progress SET state='available' WHERE partnership_id=?").run(pid)
+  db.prepare('UPDATE rooms SET partnership_id=? WHERE id=?').run(pid, room.id)
+}
+
+// The piece (round) of the room's chapter, in the room's own pairing
+function pieceFor(room) {
+  const m = db
+    .prepare('SELECT id FROM materials WHERE partnership_id=? ORDER BY id LIMIT 1')
+    .get(room.partnership_id)
+  if (!m) return null
+  const ch = db
+    .prepare('SELECT id FROM chunks WHERE material_id=? ORDER BY seq LIMIT 1 OFFSET ?')
+    .get(m.id, room.chapter)
+  if (!ch) return null
+  return db
+    .prepare('SELECT * FROM pieces WHERE chunk_id=? ORDER BY seq LIMIT 1 OFFSET ?')
+    .get(ch.id, room.round)
+}
+
+function roundsIn(topic, chapter) {
+  return topic.chunks[chapter]?.pieces.length || 1
+}
+
+// Settle what time alone decides: no-shows and abandoned live rooms
+function settle(room) {
+  if (room.stage !== 'lobby') return room
+  const t = Date.now()
+  if (room.starts_at && room.guest_id && t > ts(room.starts_at) + NO_SHOW_MS) {
+    const hostIn = !!room.host_here
+    const guestIn = !!room.guest_here
+    if (!hostIn || !guestIn) {
+      if (!hostIn) adjustReliability(room.host_id, room.id, -20, 'No-show')
+      if (!guestIn) adjustReliability(room.guest_id, room.id, -20, 'No-show')
+      db.prepare("UPDATE rooms SET stage='closed', closed_reason='late' WHERE id=?").run(room.id)
+      return db.prepare('SELECT * FROM rooms WHERE id=?').get(room.id)
+    }
+  }
+  if (room.starts_at && !room.guest_id && t > ts(room.starts_at) + 30 * MIN) {
+    db.prepare("UPDATE rooms SET stage='closed', closed_reason='empty' WHERE id=?").run(room.id)
+    return db.prepare('SELECT * FROM rooms WHERE id=?').get(room.id)
+  }
+  return room
+}
+
+function lateDelta(room, atMs) {
+  const late = atMs - ts(room.starts_at)
+  if (late <= 0) return null
+  if (late <= 5 * MIN) return [-2, 'Up to 5 minutes late']
+  return [-5, '5 to 10 minutes late']
+}
+
+// What this user sees in the room right now
+function view(room, userId) {
+  room = settle(room)
+  const topic = topicById(room.topic_id)
+  const host = room.host_id === userId
+  const peerId = host ? room.guest_id : room.host_id
+  const peer = user(peerId)
+  const meHere = host ? room.host_here : room.guest_here
+  const peerHere = host ? room.guest_here : room.host_here
+  const t = Date.now()
+  let k
+  if (room.stage === 'closed') k = room.closed_reason === 'late' ? 'late' : 'closed'
+  else if (room.stage === 'lobby') {
+    if (room.starts_at && t < ts(room.starts_at) - 10 * MIN && !meHere) k = 'booked'
+    else if (room.starts_at && !meHere) k = 'soon'
+    else if (peer && peerHere && meHere) k = 'both'
+    else if (!room.starts_at && !peer && t - ts(room.created_at) > 3 * MIN)
+      k = 'none'
+    else k = 'wait'
+  } else if (room.stage === 'done') {
+    const mine = host ? room.host_keep : room.guest_keep
+    k = mine ? 'keep' : 'done'
+  } else k = room.stage // read | pick | duel
+
+  const rounds = roundsIn(topic, room.chapter)
+  const out = {
+    id: room.id,
+    code: room.code,
+    k,
+    host,
+    peer: peer ? { name: peer.username, reliability: peer.reliability } : null,
+    topic: { id: topic.id, title: topic.title, field: topic.field, chapters: topic.chunks.length },
+    chapter: room.chapter,
+    chapterTitle: topic.chunks[room.chapter]?.title || '',
+    nextTitle: topic.chunks[room.chapter + 1]?.title || null,
+    round: room.round,
+    rounds,
+    startsAt: room.starts_at,
+    createdAt: room.created_at,
+    waited: Math.max(0, Math.floor((t - ts(room.starts_at || room.created_at)) / 1000)),
+    sessionId: room.session_id,
+  }
+  if (k === 'read') {
+    const pc = topic.chunks[room.chapter]?.pieces[room.round]
+    out.reading = { title: pc?.title || out.chapterTitle, text: pc?.content_text || '' }
+    out.meReady = !!(host ? room.host_ready : room.guest_ready)
+    out.peerReady = !!(host ? room.guest_ready : room.host_ready)
+  }
+  if (k === 'pick' || k === 'duel') {
+    out.scenes = SCENES
+    out.myPick = host ? room.host_pick : room.guest_pick
+    out.peerPick = host ? room.guest_pick : room.host_pick
+    out.scene = room.scene
+  }
+  if (k === 'done' || k === 'keep') {
+    out.lastRound = room.round + 1 >= rounds
+    out.lastChapter = out.lastRound && room.chapter + 1 >= topic.chunks.length
+  }
+  return out
+}
+
+function mine(req, res) {
+  const room = db.prepare('SELECT * FROM rooms WHERE id=?').get(req.params.id)
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' })
+    return null
+  }
+  if (room.host_id !== req.userId && room.guest_id !== req.userId) {
+    res.status(403).json({ error: 'Not your room' })
+    return null
+  }
+  return room
+}
+const reload = (id) => db.prepare('SELECT * FROM rooms WHERE id=?').get(id)
+
+// ============ Catalog ============
+roomsRouter.get('/catalog', auth, (req, res) => {
+  const all = topics()
+  res.json({
+    fields: FIELDS.map(([id, title]) => ({
+      id,
+      title,
+      topics: all
+        .filter((t) => t.field === id)
+        .map((t) => ({ id: t.id, title: t.title, chapters: t.chunks.length })),
+    })),
+  })
+})
+
+roomsRouter.get('/topics/:id', auth, (req, res) => {
+  const t = topicById(req.params.id)
+  if (!t) return res.status(404).json({ error: 'Topic not found' })
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  const days = 5
+  res.json({
+    id: t.id,
+    title: t.title,
+    field: t.field,
+    chapters: t.chunks.map((c, i) => {
+      const live = liveRoom(t.id, i, req.userId)
+      const lu = live && user(live.host_id)
+      return {
+        title: c.title,
+        rounds: c.pieces.length,
+        live: lu ? { room: live.id, name: lu.username, reliability: lu.reliability } : null,
+        booked: bookedRooms(t.id, i, Date.now(), start.getTime() + days * 24 * 60 * MIN, req.userId)
+          .length,
+      }
+    }),
+  })
+})
+
+// Booked rooms with an empty seat on one day (day 0 is today, local server time)
+roomsRouter.get('/topics/:id/rooms', auth, (req, res) => {
+  const t = topicById(req.params.id)
+  if (!t) return res.status(404).json({ error: 'Topic not found' })
+  const chapter = Number(req.query.chapter) || 0
+  const day = Math.max(0, Math.min(6, Number(req.query.day) || 0))
+  const from = new Date()
+  from.setHours(0, 0, 0, 0)
+  from.setDate(from.getDate() + day)
+  const to = new Date(from)
+  to.setDate(to.getDate() + 1)
+  const list = bookedRooms(t.id, chapter, Math.max(from.getTime(), Date.now()), to.getTime(), req.userId)
+  res.json({
+    rooms: list.map((r) => {
+      const h = user(r.host_id)
+      return { id: r.id, startsAt: r.starts_at, name: h.username, reliability: h.reliability }
+    }),
+  })
+})
+
+// ============ My bookings ============
+roomsRouter.get('/rooms/mine', auth, (req, res) => {
+  const list = activeRooms(req.userId)
+    .map((r) => settle(r))
+    .filter((r) => r.stage !== 'closed')
+  res.json({ rooms: list.map((r) => view(r, req.userId)) })
+})
+
+// ============ Create, take a seat, join by number ============
+function gate(req, res) {
+  const u = db.prepare('SELECT adult,reliability FROM users WHERE id=?').get(req.userId)
+  if (!u.adult) {
+    if (req.body?.adult !== true) {
+      res.status(400).json({ error: 'Please confirm you are 18 or older' })
+      return false
+    }
+    db.prepare('UPDATE users SET adult=1 WHERE id=?').run(req.userId)
+  }
+  if (u.reliability < LOW_SCORE) {
+    const upcoming = activeRooms(req.userId).filter((r) => r.stage === 'lobby' && r.starts_at)
+    if (upcoming.length) {
+      res.status(400).json({ error: 'Below 60 reliability you can hold one booking at a time' })
+      return false
+    }
+  }
+  return true
+}
+
+roomsRouter.post('/rooms', auth, (req, res) => {
+  const t = topicById(req.body?.topic)
+  const chapter = Number(req.body?.chapter)
+  if (!t || !(chapter >= 0 && chapter < t.chunks.length))
+    return res.status(400).json({ error: 'Pick a topic and chapter' })
+  const at = req.body?.at ? new Date(req.body.at) : null
+  if (at && (isNaN(at) || at.getTime() < Date.now() - MIN))
+    return res.status(400).json({ error: 'Pick a time in the future' })
+  if (!gate(req, res)) return
+  // "Now": sit in someone's live room if there is one, otherwise open a new one
+  if (!at) {
+    const live = liveRoom(t.id, chapter, req.userId)
+    if (live) {
+      db.prepare('UPDATE rooms SET guest_id=?, guest_here=? WHERE id=?').run(req.userId, now(), live.id)
+      pair(reload(live.id))
+      return res.json({ id: live.id })
+    }
+  }
+  const r = db
+    .prepare(
+      'INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,host_here,created_at) VALUES(?,?,?,?,?,?,?)',
+    )
+    .run(freshCode(), t.id, chapter, at ? at.toISOString() : null, req.userId, at ? null : now(), now())
+  res.json({ id: Number(r.lastInsertRowid) })
+})
+
+roomsRouter.post('/rooms/:id/take', auth, (req, res) => {
+  const room = db.prepare('SELECT * FROM rooms WHERE id=?').get(req.params.id)
+  if (!room || room.stage !== 'lobby') return res.status(404).json({ error: 'This room is gone' })
+  if (room.host_id === req.userId) return res.json({ id: room.id })
+  if (room.guest_id) return res.status(409).json({ error: 'Someone just took this seat' })
+  if (!gate(req, res)) return
+  db.prepare('UPDATE rooms SET guest_id=?, guest_here=? WHERE id=?').run(
+    req.userId,
+    room.starts_at ? null : now(),
+    room.id,
+  )
+  pair(reload(room.id))
+  res.json({ id: room.id })
+})
+
+roomsRouter.post('/rooms/join', auth, (req, res) => {
+  const code = String(req.body?.code || '').replace(/\D/g, '')
+  const room = db
+    .prepare("SELECT * FROM rooms WHERE code=? AND stage!='closed' ORDER BY id DESC LIMIT 1")
+    .get(code)
+  if (!room) return res.status(404).json({ error: 'No room with that number' })
+  if (room.host_id === req.userId || room.guest_id === req.userId) return res.json({ id: room.id })
+  if (room.guest_id || room.stage !== 'lobby')
+    return res.status(409).json({ error: 'That room is full' })
+  if (!gate(req, res)) return
+  db.prepare('UPDATE rooms SET guest_id=?, guest_here=? WHERE id=?').run(
+    req.userId,
+    room.starts_at ? null : now(),
+    room.id,
+  )
+  pair(reload(room.id))
+  res.json({ id: room.id })
+})
+
+// ============ Inside the room ============
+roomsRouter.get('/rooms/:id', auth, (req, res) => {
+  let room = mine(req, res)
+  if (!room) return
+  // Heartbeat for a host waiting in a live room, so the room shows as "here now"
+  if (room.stage === 'lobby' && !room.starts_at && room.host_id === req.userId)
+    db.prepare('UPDATE rooms SET host_here=? WHERE id=?').run(now(), room.id)
+  // The duel finished: move on to the round result
+  if (room.stage === 'duel' && room.session_id) {
+    const s = db.prepare('SELECT status FROM play_sessions WHERE id=?').get(room.session_id)
+    if (!s || s.status === 'finished') {
+      db.prepare("UPDATE rooms SET stage='done' WHERE id=? AND stage='duel'").run(room.id)
+      if (s) adjustReliability(req.userId, room.id, 1, `Finish on time ${room.chapter}.${room.round}`)
+    }
+  }
+  room = reload(room.id)
+  res.json(view(room, req.userId))
+})
+
+roomsRouter.post('/rooms/:id/here', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const host = room.host_id === req.userId
+  const col = host ? 'host_here' : 'guest_here'
+  if (!room[col]) {
+    db.prepare(`UPDATE rooms SET ${col}=? WHERE id=?`).run(now(), room.id)
+    if (room.starts_at) {
+      const d = lateDelta(room, Date.now())
+      if (d) adjustReliability(req.userId, room.id, d[0], d[1])
+    }
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// Both here: read first if the round has reading, otherwise straight to scenes
+roomsRouter.post('/rooms/:id/begin', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  if (room.stage === 'lobby' && room.host_here && room.guest_here) {
+    const t = topicById(room.topic_id)
+    const hasText = !!t.chunks[room.chapter]?.pieces[room.round]?.content_text
+    db.prepare(
+      'UPDATE rooms SET stage=?, host_ready=0, guest_ready=0, host_pick=NULL, guest_pick=NULL, scene=NULL WHERE id=?',
+    ).run(hasText ? 'read' : 'pick', room.id)
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// Keep waiting in an empty live room: restart the 3 minute timer
+roomsRouter.post('/rooms/:id/wait', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  if (room.stage === 'lobby' && !room.guest_id)
+    db.prepare('UPDATE rooms SET created_at=?, host_here=? WHERE id=?').run(now(), now(), room.id)
+  res.json(view(reload(room.id), req.userId))
+})
+
+roomsRouter.post('/rooms/:id/ready', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  if (room.stage === 'read') {
+    const col = room.host_id === req.userId ? 'host_ready' : 'guest_ready'
+    db.prepare(`UPDATE rooms SET ${col}=1 WHERE id=?`).run(room.id)
+    const r = reload(room.id)
+    if (r.host_ready && r.guest_ready) db.prepare("UPDATE rooms SET stage='pick' WHERE id=?").run(room.id)
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// Each picks a scene. Same pick: use it. Different: the server draws one of the two.
+roomsRouter.post('/rooms/:id/pick', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const i = Number(req.body?.scene)
+  if (room.stage === 'pick' && i >= 0 && i < SCENES.length && room.scene === null) {
+    const col = room.host_id === req.userId ? 'host_pick' : 'guest_pick'
+    db.prepare(`UPDATE rooms SET ${col}=? WHERE id=? AND ${col} IS NULL`).run(i, room.id)
+    const r = reload(room.id)
+    if (r.host_pick !== null && r.guest_pick !== null) {
+      const win = r.host_pick === r.guest_pick ? r.host_pick : Math.random() < 0.5 ? r.host_pick : r.guest_pick
+      db.prepare('UPDATE rooms SET scene=? WHERE id=? AND scene IS NULL').run(win, room.id)
+    }
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// Start the duel for this round: one play session both sides open
+roomsRouter.post('/rooms/:id/duel', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  if (room.stage === 'pick' && room.scene !== null) {
+    const piece = pieceFor(room)
+    if (!piece) return res.status(500).json({ error: 'This chapter has no questions yet' })
+    const qn = db.prepare('SELECT COUNT(*) n FROM questions WHERE piece_id=?').get(piece.id).n
+    const deadline = new Date(Date.now() + Math.max(1, qn) * 60 * 1000).toISOString()
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const fresh = reload(room.id)
+      if (fresh.stage === 'pick') {
+        const s = db
+          .prepare(
+            "INSERT INTO play_sessions(partnership_id,piece_id,mode,status,invited_by,cur_q,cur_revealed,deadline_at,created_at) VALUES(?,?,'co_choice','playing',?,0,0,?,?)",
+          )
+          .run(room.partnership_id, piece.id, room.host_id, deadline, now())
+        db.prepare("UPDATE rooms SET stage='duel', session_id=? WHERE id=?").run(
+          Number(s.lastInsertRowid),
+          room.id,
+        )
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// After a round: both press Keep going to move to the next round or chapter
+roomsRouter.post('/rooms/:id/keep', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  if (room.stage === 'done') {
+    const col = room.host_id === req.userId ? 'host_keep' : 'guest_keep'
+    db.prepare(`UPDATE rooms SET ${col}=1 WHERE id=?`).run(room.id)
+    const r = reload(room.id)
+    if (r.host_keep && r.guest_keep) {
+      const t = topicById(r.topic_id)
+      const more = r.round + 1 < roundsIn(t, r.chapter)
+      const chapter = more ? r.chapter : r.chapter + 1
+      const round = more ? r.round + 1 : 0
+      if (chapter >= t.chunks.length) {
+        db.prepare("UPDATE rooms SET stage='closed', closed_reason='finished' WHERE id=?").run(r.id)
+      } else {
+        const hasText = !!t.chunks[chapter]?.pieces[round]?.content_text
+        db.prepare(
+          'UPDATE rooms SET chapter=?, round=?, stage=?, host_keep=0, guest_keep=0, host_ready=0, guest_ready=0, host_pick=NULL, guest_pick=NULL, scene=NULL, session_id=NULL WHERE id=?',
+        ).run(chapter, round, hasText ? 'read' : 'pick', r.id)
+      }
+    }
+  }
+  res.json(view(reload(room.id), req.userId))
+})
+
+// Leave or cancel. Cancelling a booked, paired room in its last hour costs reliability.
+roomsRouter.post('/rooms/:id/leave', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const host = room.host_id === req.userId
+  if (room.stage === 'lobby') {
+    if (room.starts_at && room.guest_id && ts(room.starts_at) - Date.now() < 60 * MIN)
+      adjustReliability(req.userId, room.id, -10, 'Cancel in the last hour')
+    if (!host) {
+      // The guest steps out; the host keeps the room
+      db.prepare('UPDATE rooms SET guest_id=NULL, guest_here=NULL, partnership_id=NULL WHERE id=?').run(room.id)
+    } else {
+      db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
+    }
+  } else if (['read', 'pick', 'duel'].includes(room.stage)) {
+    adjustReliability(req.userId, room.id, -10, 'Leave halfway')
+    db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
+  } else {
+    db.prepare("UPDATE rooms SET stage='closed', closed_reason='stopped' WHERE id=?").run(room.id)
+  }
+  res.json({ ok: true })
+})
+
+roomsRouter.get('/reliability', auth, (req, res) => {
+  const u = db.prepare('SELECT reliability FROM users WHERE id=?').get(req.userId)
+  res.json({ score: u.reliability })
+})

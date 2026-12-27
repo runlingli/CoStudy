@@ -147,3 +147,38 @@ tryExec('ALTER TABLE play_sessions ADD COLUMN deadline_at TEXT')
 tryExec('ALTER TABLE play_sessions ADD COLUMN buzz_uid TEXT')
 tryExec('ALTER TABLE play_sessions ADD COLUMN buzz_wrong INTEGER NOT NULL DEFAULT 0')
 tryExec('ALTER TABLE play_sessions ADD COLUMN next_uid TEXT')
+
+// Rooms: two people meet on one chapter of a topic, now or at a booked time
+db.exec(`
+CREATE TABLE IF NOT EXISTS rooms (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL,                -- 4 digit room number, unique among rooms that are not closed
+  topic_id TEXT NOT NULL,            -- preset id
+  chapter INTEGER NOT NULL,          -- 0 based
+  round INTEGER NOT NULL DEFAULT 0,  -- 0 based round inside the chapter
+  starts_at TEXT,                    -- null means "now"
+  host_id INTEGER NOT NULL,
+  guest_id INTEGER,
+  partnership_id INTEGER,            -- set when the second person sits down
+  stage TEXT NOT NULL DEFAULT 'lobby', -- lobby | read | pick | duel | done | closed
+  host_here TEXT, guest_here TEXT,   -- check-in time
+  host_ready INTEGER NOT NULL DEFAULT 0, guest_ready INTEGER NOT NULL DEFAULT 0,
+  host_pick INTEGER, guest_pick INTEGER, scene INTEGER,
+  host_keep INTEGER NOT NULL DEFAULT 0, guest_keep INTEGER NOT NULL DEFAULT 0,
+  session_id INTEGER,                -- current play session
+  closed_reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reliability_log (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  room_id INTEGER,
+  delta INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (user_id, room_id, reason)
+);
+`)
+tryExec('ALTER TABLE users ADD COLUMN reliability INTEGER NOT NULL DEFAULT 100')
+tryExec('ALTER TABLE users ADD COLUMN adult INTEGER NOT NULL DEFAULT 0')
+tryExec("ALTER TABLE partnerships ADD COLUMN kind TEXT NOT NULL DEFAULT 'fixed'")

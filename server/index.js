@@ -15,6 +15,7 @@ import {
   getPoints,
 } from './lib.js'
 import { playRouter } from './play.js'
+import { roomsRouter } from './rooms.js'
 import { safeFetchText } from './safe-fetch.js'
 import { listPresets, importPreset } from './presets.js'
 
@@ -318,7 +319,7 @@ app.post('/api/logout', auth, (req, res) => {
 })
 
 app.get('/api/me', auth, (req, res) => {
-  const u = db.prepare('SELECT id,username FROM users WHERE id=?').get(req.userId)
+  const u = db.prepare('SELECT id,username,reliability,adult FROM users WHERE id=?').get(req.userId)
   const p = myPartnership(req.userId)
   let partner = null
   if (p && p.status === 'active') {
@@ -919,6 +920,7 @@ app.post('/api/jump/:reqId/cancel', auth, (req, res) => {
 
 // Game mode routes
 app.use('/api', playRouter)
+app.use('/api', roomsRouter)
 
 // Turn any uncaught error into readable JSON and log the request context and stack
 app.use('/api', (err, req, res, _next) => {
