@@ -66,9 +66,9 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
     }
   }
 
-  // When the duel starts, both sides go to the same play session
+  // When the duel starts, both sides open the duel page
   useEffect(() => {
-    if (r?.k === 'duel' && r.sessionId) nav(`/play/${r.sessionId}?room=${r.id}`)
+    if (r?.k === 'duel') nav(`/duel/${r.id}`)
   }, [r, nav])
 
   // Two different picks: hop between the two, then land on the server's choice

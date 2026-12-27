@@ -66,21 +66,43 @@ test('two strangers play one chapter of Operating Systems', async () => {
   const picked = await call(b, `/rooms/${id}/pick`, { scene: 3 })
   assert.equal(picked.scene, 3)
 
-  // Duel: both open the same play session
-  const d = await call(a, `/rooms/${id}/duel`, {})
-  assert.equal(d.k, 'duel')
-  const again = await call(b, `/rooms/${id}/duel`, {})
-  assert.equal(again.sessionId, d.sessionId)
-  const s = await call(b, `/play/${d.sessionId}`)
-  assert.equal(s.status, 'playing')
+  // Duel: both open the duel page for the same attempt, eight questions
+  assert.equal((await call(a, `/rooms/${id}/duel`, {})).k, 'duel')
+  assert.equal((await call(b, `/rooms/${id}/duel`, {})).k, 'duel')
+  const pa = await call(a, `/rooms/${id}/play`)
+  const pb = await call(b, `/rooms/${id}/play`)
+  assert.equal(pa.qs.length, 8)
+  assert.equal(pa.attempt, pb.attempt)
+  assert.deepEqual(pa.names, ['ann', 'bo'])
+  assert.deepEqual(pb.names, ['bo', 'ann'])
+  assert.ok(pa.md.length > 0)
 
-  // Finish the session, then both keep going to the next chapter
-  for (let q = 0; q < 4; q++) {
-    await call(a, `/play/${d.sessionId}/answer`, { qIndex: q, choice: 0 })
-    await call(b, `/play/${d.sessionId}/answer`, { qIndex: q, choice: 0 })
-  }
-  const fin = await call(a, `/play/${d.sessionId}/finish`, {})
-  assert.ok(fin.result, JSON.stringify(fin))
+  // Moves reach the partner, once each
+  await call(a, `/rooms/${id}/moves`, { attempt: pa.attempt, k: 'a:0', v: { k: 2, t: 3.4 } })
+  await call(a, `/rooms/${id}/moves`, { attempt: pa.attempt, k: 'a:0', v: { k: 1, t: 9 } })
+  assert.equal((await call(a, `/rooms/${id}/moves`, { attempt: 'x', k: 'a:1', v: 1 })).status, 400)
+  const mv = await call(b, `/rooms/${id}/moves?attempt=${pa.attempt}`)
+  assert.deepEqual(mv.moves, { 'a:0': { k: 2, t: 3.4 } })
+  assert.deepEqual((await call(a, `/rooms/${id}/moves?attempt=${pa.attempt}`)).moves, {})
+
+  // A failed attempt keeps what was mastered and goes back to the scene pick
+  const some = { 0: 1, 1: 1, 2: 2 }
+  await call(a, `/rooms/${id}/end`, { attempt: pa.attempt, got: some })
+  assert.equal((await call(a, `/rooms/${id}`)).k, 'duel')
+  await call(b, `/rooms/${id}/end`, { attempt: pa.attempt, got: { 0: 1 } })
+  assert.equal((await call(a, `/rooms/${id}`)).k, 'pick')
+  await call(a, `/rooms/${id}/pick`, { scene: 1 })
+  await call(b, `/rooms/${id}/pick`, { scene: 1 })
+  await call(a, `/rooms/${id}/duel`, {})
+  const p2 = await call(b, `/rooms/${id}/play`)
+  assert.notEqual(p2.attempt, pa.attempt)
+  assert.equal(p2.fails, 1)
+  assert.deepEqual(p2.keep.he, { 0: 1, 1: 1, 2: 2 })
+
+  // Both pass the second attempt
+  const all = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2 }
+  await call(a, `/rooms/${id}/end`, { attempt: p2.attempt, got: all })
+  await call(b, `/rooms/${id}/end`, { attempt: p2.attempt, got: all })
   const done = await call(a, `/rooms/${id}`)
   assert.equal(done.k, 'done')
   assert.equal((await call(a, `/rooms/${id}/keep`, {})).k, 'keep')

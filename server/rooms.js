@@ -165,6 +165,8 @@ function view(room, userId) {
   } else if (room.stage === 'done') {
     const mine = host ? room.host_keep : room.guest_keep
     k = mine ? 'keep' : 'done'
+  } else if (room.stage === 'duel' && (host ? room.host_end : room.guest_end)) {
+    k = 'keep' // finished the duel, the partner is still playing
   } else k = room.stage // read | pick | duel
 
   const rounds = roundsIn(topic, room.chapter)
@@ -371,14 +373,6 @@ roomsRouter.get('/rooms/:id', auth, (req, res) => {
   // Heartbeat for a host waiting in a live room, so the room shows as "here now"
   if (room.stage === 'lobby' && !room.starts_at && room.host_id === req.userId)
     db.prepare('UPDATE rooms SET host_here=? WHERE id=?').run(now(), room.id)
-  // The duel finished: move on to the round result
-  if (room.stage === 'duel' && room.session_id) {
-    const s = db.prepare('SELECT status FROM play_sessions WHERE id=?').get(room.session_id)
-    if (!s || s.status === 'finished') {
-      db.prepare("UPDATE rooms SET stage='done' WHERE id=? AND stage='duel'").run(room.id)
-      if (s) adjustReliability(req.userId, room.id, 1, `Finish on time ${room.chapter}.${room.round}`)
-    }
-  }
   room = reload(room.id)
   res.json(view(room, req.userId))
 })
@@ -450,36 +444,212 @@ roomsRouter.post('/rooms/:id/pick', auth, (req, res) => {
   res.json(view(reload(room.id), req.userId))
 })
 
-// Start the duel for this round: one play session both sides open
+// Start the duel for this round: both sides open the duel page for this attempt
 roomsRouter.post('/rooms/:id/duel', auth, (req, res) => {
   const room = mine(req, res)
   if (!room) return
   if (room.stage === 'pick' && room.scene !== null) {
-    const piece = pieceFor(room)
-    if (!piece) return res.status(500).json({ error: 'This chapter has no questions yet' })
-    const qn = db.prepare('SELECT COUNT(*) n FROM questions WHERE piece_id=?').get(piece.id).n
-    const deadline = new Date(Date.now() + Math.max(1, qn) * 60 * 1000).toISOString()
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const fresh = reload(room.id)
-      if (fresh.stage === 'pick') {
-        const s = db
-          .prepare(
-            "INSERT INTO play_sessions(partnership_id,piece_id,mode,status,invited_by,cur_q,cur_revealed,deadline_at,created_at) VALUES(?,?,'co_choice','playing',?,0,0,?,?)",
-          )
-          .run(room.partnership_id, piece.id, room.host_id, deadline, now())
-        db.prepare("UPDATE rooms SET stage='duel', session_id=? WHERE id=?").run(
-          Number(s.lastInsertRowid),
-          room.id,
-        )
-      }
-      db.exec('COMMIT')
-    } catch (e) {
-      db.exec('ROLLBACK')
-      throw e
-    }
+    if (!pieceFor(room)) return res.status(500).json({ error: 'This chapter has no questions yet' })
+    db.prepare(
+      "UPDATE rooms SET stage='duel', host_end=NULL, guest_end=NULL WHERE id=? AND stage='pick'",
+    ).run(room.id)
   }
   res.json(view(reload(room.id), req.userId))
+})
+
+// ============ The duel ============
+const PASS = 7
+const ROUND = 8
+const attemptOf = (room) => `${room.chapter}.${room.round}.${room.duel_n}`
+const parse = (s, d) => {
+  try {
+    return s ? JSON.parse(s) : d
+  } catch {
+    return d
+  }
+}
+
+// A piece's text as sections: [title, [[text, marked], ...]]
+function sections(title, text) {
+  const out = []
+  let cur = [title, []]
+  for (const line of (text || '').split('\n')) {
+    const h = line.match(/^##\s+(.*)/)
+    if (h) {
+      if (cur[1].length) out.push(cur)
+      cur = [h[1].trim(), []]
+      continue
+    }
+    if (!line.trim()) continue
+    if (cur[1].length) cur[1].push([' ', 0])
+    line.split(/(==[^=]+==)/).forEach((p) => {
+      if (!p) return
+      const m = p.match(/^==([^=]+)==$/)
+      cur[1].push(m ? [m[1], 1] : [p, 0])
+    })
+  }
+  if (cur[1].length) out.push(cur)
+  return out.length ? out : [[title, [['', 0]]]]
+}
+const plain = (sec) => sec[1].map((x) => x[0]).join('')
+
+// Eight questions for the round, in the duel's own format. Rounds with fewer
+// questions take the rest of the chapter, then repeat with the options turned.
+function duelRound(room) {
+  const piece = pieceFor(room)
+  const chunk = db.prepare('SELECT chunk_id FROM pieces WHERE id=?').get(piece.id)
+  const pieces = db
+    .prepare('SELECT * FROM pieces WHERE chunk_id=? ORDER BY seq')
+    .all(chunk.chunk_id)
+  pieces.sort((x, y) => (x.id === piece.id ? -1 : y.id === piece.id ? 1 : 0))
+  const md = sections(piece.title, piece.content_text)
+  const raw = []
+  for (const p of pieces)
+    for (const q of db.prepare('SELECT qjson FROM questions WHERE piece_id=? ORDER BY id').all(p.id))
+      raw.push(parse(q.qjson, null))
+  const pool = raw.filter((q) => q && Array.isArray(q.options) && q.options.length === 4)
+  if (!pool.length) return null
+  const qs = []
+  for (let i = 0; qs.length < ROUND; i += 1) {
+    const q = pool[i % pool.length]
+    const turn = Math.floor(i / pool.length)
+    const o = q.options.map((_, k) => q.options[(k + turn) % 4])
+    const a = (q.answer - turn + 4 * 4) % 4
+    const g = Number.isInteger(q.g) && q.g < md.length ? q.g : i % md.length
+    const hasN = q.followup && Array.isArray(q.followup.options) && q.followup.options.length === 4
+    qs.push({
+      g,
+      q: q.stem,
+      o,
+      a,
+      n: hasN ? q.followup.stem : q.stem,
+      m: hasN ? q.followup.options : o.map((_, k) => o[(k + 1) % 4]),
+      b: hasN ? q.followup.answer : (a + 3) % 4,
+      w: q.explanation || '',
+      h: q.hint || q.explanation || '',
+      s: q.source || plain(md[g]),
+      x: Array.isArray(q.leak) ? q.leak : [],
+      y: q.sample_hint || '',
+    })
+  }
+  return { md, qs }
+}
+
+function duelView(room, userId) {
+  const host = room.host_id === userId
+  const t = topicById(room.topic_id)
+  const ch = t.chunks[room.chapter]
+  const data = duelRound(room)
+  const me = user(userId)
+  const peer = user(host ? room.guest_id : room.host_id)
+  const got = (s) => Object.fromEntries((parse(s, []) || []).map((x) => [x[0], x[1]]))
+  return {
+    id: room.id,
+    attempt: attemptOf(room),
+    side: host ? 0 : 1,
+    stage: room.stage,
+    scene: room.scene,
+    topic: t.title,
+    chapter: room.chapter + 1,
+    chapterTitle: ch?.title || '',
+    chapters: t.chunks.length,
+    names: [me?.username || 'You', peer?.username || 'Partner'],
+    fails: room.fails || 0,
+    keep: {
+      me: got(host ? room.host_got : room.guest_got),
+      he: got(host ? room.guest_got : room.host_got),
+    },
+    md: data?.md || [],
+    qs: data?.qs || [],
+    ended: !!(host ? room.host_end : room.guest_end),
+    result: room.stage === 'duel' ? null : parse(room.result, null),
+  }
+}
+
+roomsRouter.get('/rooms/:id/play', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  res.json(duelView(room, req.userId))
+})
+
+// The partner's moves in this attempt
+roomsRouter.get('/rooms/:id/moves', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const peer = room.host_id === req.userId ? room.guest_id : room.host_id
+  const rows = db
+    .prepare('SELECT k,v FROM duel_events WHERE room_id=? AND attempt=? AND user_id=?')
+    .all(room.id, req.query.attempt || attemptOf(room), peer)
+  const moves = Object.fromEntries(rows.map((r) => [r.k, parse(r.v, null)]))
+  res.json({ stage: room.stage, attempt: attemptOf(room), moves })
+})
+
+roomsRouter.post('/rooms/:id/moves', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const { attempt, k, v } = req.body || {}
+  if (typeof k !== 'string' || !/^[a-z]+:\d+(:\d+)?$/.test(k) || attempt !== attemptOf(room))
+    return res.status(400).json({ error: 'Bad move' })
+  const val = JSON.stringify(v ?? null)
+  if (val.length > 2000) return res.status(400).json({ error: 'Too long' })
+  db.prepare(
+    'INSERT OR IGNORE INTO duel_events(room_id,attempt,user_id,k,v,created_at) VALUES(?,?,?,?,?,?)',
+  ).run(room.id, attempt, req.userId, k, val, now())
+  res.json({ ok: true })
+})
+
+// One side finished the round. got: { question index: 1 own | 2 rescued }
+roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
+  const room = mine(req, res)
+  if (!room) return
+  const { attempt, got } = req.body || {}
+  if (room.stage !== 'duel' || attempt !== attemptOf(room)) return res.json(duelView(room, req.userId))
+  const host = room.host_id === req.userId
+  const list = Object.entries(got || {})
+    .map(([i, x]) => [Number(i), x === 2 ? 2 : 1])
+    .filter(([i]) => Number.isInteger(i) && i >= 0 && i < ROUND)
+  db.prepare(`UPDATE rooms SET ${host ? 'host_end' : 'guest_end'}=? WHERE id=?`).run(
+    JSON.stringify(list),
+    room.id,
+  )
+  adjustReliability(req.userId, room.id, 1, `Finish on time ${room.chapter}.${room.round}`)
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const r = reload(room.id)
+    if (r.stage === 'duel' && r.host_end && r.guest_end) {
+      const a = parse(r.host_end, []), b = parse(r.guest_end, [])
+      const pass = a.length >= PASS && b.length >= PASS
+      const fails = pass ? 0 : (r.fails || 0) + 1
+      const apart = !pass && fails >= 2
+      const result = JSON.stringify({ pass, apart, host: a.length, guest: b.length })
+      if (pass) {
+        db.prepare(
+          "UPDATE rooms SET stage='done', fails=0, host_got=NULL, guest_got=NULL, result=?, host_keep=0, guest_keep=0 WHERE id=?",
+        ).run(result, r.id)
+        if (r.partnership_id) {
+          const p = pieceFor(r)
+          if (p)
+            db.prepare(
+              "INSERT INTO progress(partnership_id,piece_id,state,updated_at) VALUES(?,?,'done',?) ON CONFLICT(partnership_id,piece_id) DO UPDATE SET state='done', updated_at=excluded.updated_at",
+            ).run(r.partnership_id, p.id, now())
+        }
+      } else if (apart) {
+        db.prepare(
+          "UPDATE rooms SET stage='closed', closed_reason='apart', fails=?, result=? WHERE id=?",
+        ).run(fails, result, r.id)
+      } else {
+        // Keep what each side mastered, then play the round again
+        db.prepare(
+          "UPDATE rooms SET stage='pick', fails=?, result=?, host_got=?, guest_got=?, duel_n=duel_n+1, host_ready=0, guest_ready=0, host_pick=NULL, guest_pick=NULL, scene=NULL WHERE id=?",
+        ).run(fails, result, r.host_end, r.guest_end, r.id)
+      }
+    }
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+  res.json(duelView(reload(room.id), req.userId))
 })
 
 // After a round: both press Keep going to move to the next round or chapter

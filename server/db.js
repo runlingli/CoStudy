@@ -182,3 +182,23 @@ CREATE TABLE IF NOT EXISTS reliability_log (
 tryExec('ALTER TABLE users ADD COLUMN reliability INTEGER NOT NULL DEFAULT 100')
 tryExec('ALTER TABLE users ADD COLUMN adult INTEGER NOT NULL DEFAULT 0')
 tryExec("ALTER TABLE partnerships ADD COLUMN kind TEXT NOT NULL DEFAULT 'fixed'")
+
+// Duel moves: each player's answers, hints and Next presses for one attempt at a round
+db.exec(`
+CREATE TABLE IF NOT EXISTS duel_events (
+  room_id INTEGER NOT NULL,
+  attempt TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  k TEXT NOT NULL,
+  v TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (room_id, attempt, user_id, k)
+);
+`)
+tryExec('ALTER TABLE rooms ADD COLUMN duel_n INTEGER NOT NULL DEFAULT 0')
+tryExec('ALTER TABLE rooms ADD COLUMN fails INTEGER NOT NULL DEFAULT 0')
+tryExec('ALTER TABLE rooms ADD COLUMN host_got TEXT')
+tryExec('ALTER TABLE rooms ADD COLUMN guest_got TEXT')
+tryExec('ALTER TABLE rooms ADD COLUMN host_end TEXT')
+tryExec('ALTER TABLE rooms ADD COLUMN guest_end TEXT')
+tryExec('ALTER TABLE rooms ADD COLUMN result TEXT')
