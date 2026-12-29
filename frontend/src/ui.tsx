@@ -127,7 +127,7 @@ export const RULES: [string, string][] = [
   ['No-show', '−20'],
 ]
 
-export function ScorePane({ dark, setDark, onClose }: { dark: boolean; setDark: (v: boolean) => void; onClose: () => void }) {
+export function ScorePane({ dark, setDark, onClose, onHistory }: { dark: boolean; setDark: (v: boolean) => void; onClose: () => void; onHistory?: () => void }) {
   const [score, setScore] = useState<number | null>(null)
   useEffect(() => {
     api('/reliability').then((d) => setScore(d.score)).catch(() => {})
@@ -135,6 +135,11 @@ export function ScorePane({ dark, setDark, onClose }: { dark: boolean; setDark: 
   return (
     <Pane label="Reliability" onClose={onClose}>
       <h2>Reliability</h2>
+      {onHistory && (
+        <button type="button" className="sw hb" onClick={onHistory}>
+          History <span aria-hidden="true">›</span>
+        </button>
+      )}
       <div className="big">{score ?? '…'}</div>
       <ul className="ru">
         {RULES.map(([t, d]) => (

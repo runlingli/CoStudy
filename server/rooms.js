@@ -602,9 +602,13 @@ roomsRouter.post('/rooms/:id/moves', auth, (req, res) => {
 roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
   const room = mine(req, res)
   if (!room) return
-  const { attempt, got } = req.body || {}
+  const { attempt, got, score } = req.body || {}
   if (room.stage !== 'duel' || attempt !== attemptOf(room)) return res.json(duelView(room, req.userId))
   const host = room.host_id === req.userId
+  if (Number.isFinite(score) && score >= 0 && score < 100000)
+    db.prepare(
+      'INSERT OR REPLACE INTO duel_events(room_id,attempt,user_id,k,v,created_at) VALUES(?,?,?,?,?,?)',
+    ).run(room.id, attempt, req.userId, 'score:0', JSON.stringify(Math.round(score)), now())
   const list = Object.entries(got || {})
     .map(([i, x]) => [Number(i), x === 2 ? 2 : 1])
     .filter(([i]) => Number.isInteger(i) && i >= 0 && i < ROUND)
@@ -622,6 +626,7 @@ roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
       const fails = pass ? 0 : (r.fails || 0) + 1
       const apart = !pass && fails >= 2
       const result = JSON.stringify({ pass, apart, host: a.length, guest: b.length })
+      logRound(r, a, b, pass)
       if (pass) {
         db.prepare(
           "UPDATE rooms SET stage='done', fails=0, host_got=NULL, guest_got=NULL, result=?, host_keep=0, guest_keep=0 WHERE id=?",
@@ -650,6 +655,62 @@ roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
     throw e
   }
   res.json(duelView(reload(room.id), req.userId))
+})
+
+// Saves a finished attempt for History, with the questions as they were played
+function logRound(r, a, b, pass) {
+  const sc = (uid) => {
+    const e = db.prepare("SELECT v FROM duel_events WHERE room_id=? AND attempt=? AND user_id=? AND k='score:0'").get(r.id, attemptOf(r), uid)
+    return e ? parse(e.v, null) : null
+  }
+  const qs = (duelRound(r)?.qs || []).map((q) => [q.q, q.o[q.a], q.w])
+  db.prepare(
+    'INSERT OR IGNORE INTO round_log(room_id,attempt,topic_id,chapter,host_id,guest_id,host_got,guest_got,host_score,guest_score,pass,qs,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  ).run(r.id, attemptOf(r), r.topic_id, r.chapter, r.host_id, r.guest_id, JSON.stringify(a), JSON.stringify(b), sc(r.host_id), sc(r.guest_id), pass ? 1 : 0, JSON.stringify(qs), now())
+}
+
+// ============ History ============
+const qkey = (stem) => stem.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 200)
+
+// Every finished round of mine, newest first, from my side: 8 cells (0 missed, 1 own, 2 rescued)
+roomsRouter.get('/history', auth, (req, res) => {
+  const rows = db.prepare('SELECT * FROM round_log WHERE host_id=? OR guest_id=? ORDER BY created_at DESC, id DESC LIMIT 500').all(req.userId, req.userId)
+  const names = {}
+  const name = (id) => id == null ? 'Guest' : (names[id] ??= db.prepare('SELECT username FROM users WHERE id=?').get(id)?.username || 'Guest')
+  const done = new Set(db.prepare('SELECT qkey FROM missed_done WHERE user_id=?').all(req.userId).map((x) => x.qkey))
+  const missed = new Map()
+  const rounds = rows.map((r) => {
+    const host = r.host_id === req.userId
+    const t = topicById(r.topic_id)
+    const mine = Object.fromEntries(parse(host ? r.host_got : r.guest_got, []))
+    const cells = Array.from({ length: ROUND }, (_, i) => mine[i] || 0)
+    const qs = parse(r.qs, [])
+    const where = [t?.title || r.topic_id, t?.chunks?.[r.chapter]?.title || `Chapter ${r.chapter + 1}`]
+    cells.forEach((c, i) => {
+      if (c || !qs[i]) return
+      const k = qkey(qs[i][0])
+      if (done.has(k)) return
+      const m = missed.get(k)
+      if (m) m.times += 1
+      else missed.set(k, { key: k, topic: where[0], chapter: where[1], q: qs[i][0], a: qs[i][1], why: qs[i][2], times: 1 })
+    })
+    const me = host ? r.host_score : r.guest_score, he = host ? r.guest_score : r.host_score
+    return {
+      id: r.id, room: r.room_id, topic: where[0], chapter: where[1],
+      peer: name(host ? r.guest_id : r.host_id), cells, me, he, pass: !!r.pass,
+      win: me != null && he != null ? (me > he ? 1 : me < he ? -1 : 0) : null,
+      at: r.created_at,
+    }
+  })
+  res.json({ rounds, missed: [...missed.values()] })
+})
+
+// I know this one now: it leaves the Missed list
+roomsRouter.post('/history/got', auth, (req, res) => {
+  const k = typeof req.body?.key === 'string' ? req.body.key.slice(0, 200) : ''
+  if (!k) return res.status(400).json({ error: 'Bad key' })
+  db.prepare('INSERT OR IGNORE INTO missed_done(user_id,qkey) VALUES(?,?)').run(req.userId, k)
+  res.json({ ok: true })
 })
 
 // After a round: both press Keep going to move to the next round or chapter

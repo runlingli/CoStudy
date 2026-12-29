@@ -37,3 +37,14 @@
 
 .err{margin:14px 0 0;color:#B5483A;font-size:16px}
 .nt .err{color:#F0A08F}
+
+/* History */
+.wr2{max-width:980px;margin:0 auto}.hh{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}.hh h1{font-size:54px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:28px;background:var(--box)}.seg button{border:0;min-height:44px;padding:0 20px;border-radius:22px;background:none;font-size:17px;cursor:pointer}.seg .on{background:var(--pri);color:var(--onpri)}
+.cnt{margin:22px 0 6px;font-size:16px;color:var(--dim)}.hl,.ml{list-style:none;margin:0;padding:0}.hl h2{margin:26px 0 8px;font-size:22px;font-weight:500}
+.hr{display:grid;grid-template-columns:44px minmax(0,1fr) auto 64px 64px 64px;align-items:center;gap:14px;min-height:64px;border-bottom:1px solid var(--line)}.hr .av.sm{width:40px;height:40px}.hn{min-width:0;display:flex;flex-direction:column}.hn b{font-size:18px;font-weight:500}.hn span{font-size:15px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cells{display:flex;gap:5px}.cells i{width:15px;height:15px;border-radius:50%;background:var(--box2)}.cells .c-own{background:var(--me)}.cells .c-res{background:var(--me);box-shadow:inset 0 0 0 3px var(--he)}
+.sc{justify-self:end;min-width:52px;padding:6px 10px;border-radius:16px;text-align:center;font-variant-numeric:tabular-nums;font-size:17px}.sc.w0{background:var(--me);color:var(--meink)}.sc.w1{background:var(--he);color:var(--heink)}.dt{justify-self:end;font-size:15px;color:var(--dim);white-space:nowrap}.more{margin-top:22px;background:var(--box)}
+.ml li{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}.mq{min-width:0;display:flex;flex-direction:column;gap:4px}.mq .k{font-size:14px;color:var(--dim)}.mq>b{font-size:19px;font-weight:500;line-height:1.35}.ma{margin-top:10px;padding:14px 18px;border-radius:22px;background:var(--box)}.ma b{font-weight:500}.ma p{margin:4px 0 0;font-size:15px;color:var(--dim)}.ml .b2{flex:none;background:var(--box);min-height:48px;padding:0 22px;font-size:16px}
+@media (max-width:760px){.hh h1{font-size:38px}.hr{grid-template-columns:36px minmax(0,1fr) auto auto;gap:6px 10px;padding:10px 0}.hr .cells{grid-column:2/-1;grid-row:2}.hr .sc:nth-of-type(2),.hr .dt{display:none}.ml li{flex-direction:column;gap:10px}}
+.hb{width:100%;border:0;color:var(--ink)}

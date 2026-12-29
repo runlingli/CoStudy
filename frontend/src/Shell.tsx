@@ -111,7 +111,7 @@ export default function Shell({
             </button>
           </Pane>
         )}
-        {score && <ScorePane dark={dark} setDark={setDark} onClose={() => setScore(false)} />}
+        {score && <ScorePane dark={dark} setDark={setDark} onClose={() => setScore(false)} onHistory={() => { setScore(false); nav('/history') }} />}
       </div>
     </Ctx.Provider>
   )

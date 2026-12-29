@@ -202,3 +202,28 @@ tryExec('ALTER TABLE rooms ADD COLUMN guest_got TEXT')
 tryExec('ALTER TABLE rooms ADD COLUMN host_end TEXT')
 tryExec('ALTER TABLE rooms ADD COLUMN guest_end TEXT')
 tryExec('ALTER TABLE rooms ADD COLUMN result TEXT')
+
+// History: one row per finished duel attempt, kept after the room moves on
+db.exec(`
+CREATE TABLE IF NOT EXISTS round_log (
+  id INTEGER PRIMARY KEY,
+  room_id INTEGER NOT NULL,
+  attempt TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  chapter INTEGER NOT NULL,
+  host_id INTEGER NOT NULL,
+  guest_id INTEGER,
+  host_got TEXT NOT NULL,            -- [[question index, 1 own | 2 rescued], ...]
+  guest_got TEXT NOT NULL,
+  host_score INTEGER, guest_score INTEGER,
+  pass INTEGER NOT NULL,
+  qs TEXT NOT NULL,                  -- [[stem, answer, explanation], ...] as played
+  created_at TEXT NOT NULL,
+  UNIQUE (room_id, attempt)
+);
+CREATE TABLE IF NOT EXISTS missed_done (
+  user_id INTEGER NOT NULL,
+  qkey TEXT NOT NULL,
+  PRIMARY KEY (user_id, qkey)
+);
+`)

@@ -104,10 +104,24 @@ test('two strangers play one chapter of Operating Systems', async () => {
 
   // Both pass the second attempt
   const all = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2 }
-  await call(a, `/rooms/${id}/end`, { attempt: p2.attempt, got: all })
-  await call(b, `/rooms/${id}/end`, { attempt: p2.attempt, got: all })
+  await call(a, `/rooms/${id}/end`, { attempt: p2.attempt, got: all, score: 1012 })
+  await call(b, `/rooms/${id}/end`, { attempt: p2.attempt, got: all, score: 968 })
   const done = await call(a, `/rooms/${id}`)
   assert.equal(done.k, 'done')
+
+  // History keeps both attempts from each side, with the questions each one missed
+  const h = await call(a, '/history')
+  assert.equal(h.rounds.length, 2)
+  assert.deepEqual(h.rounds[0].cells, [1, 1, 1, 1, 1, 1, 2, 0])
+  assert.equal(h.rounds[0].me, 1012)
+  assert.equal(h.rounds[0].win, 1)
+  assert.equal(h.rounds[0].pass, true)
+  assert.equal(h.rounds[1].pass, false)
+  assert.equal((await call(b, '/history')).rounds[0].win, -1)
+  const miss = h.missed.find((m) => m.times === 2)
+  assert.ok(miss && miss.q && miss.a)
+  await call(a, '/history/got', { key: miss.key })
+  assert.ok(!(await call(a, '/history')).missed.some((m) => m.key === miss.key))
   assert.equal((await call(a, `/rooms/${id}/keep`, {})).k, 'keep')
   const next = await call(b, `/rooms/${id}/keep`, {})
   assert.equal(next.chapter, 2)

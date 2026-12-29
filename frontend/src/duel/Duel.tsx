@@ -87,8 +87,8 @@ export default function DuelPage() {
     [id, attempt],
   )
   const onEnd = useCallback(
-    (got: Record<string, number>) => {
-      api(`/rooms/${id}/end`, { attempt, got }).catch(() => {})
+    (got: Record<string, number>, score?: number) => {
+      api(`/rooms/${id}/end`, { attempt, got, score }).catch(() => {})
     },
     [id, attempt],
   )
