@@ -227,3 +227,18 @@ CREATE TABLE IF NOT EXISTS missed_done (
   PRIMARY KEY (user_id, qkey)
 );
 `)
+
+// Email sign-up: one account per address, pending codes kept hashed
+tryExec('ALTER TABLE users ADD COLUMN email TEXT')
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL;
+CREATE TABLE IF NOT EXISTS email_codes (
+  email TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  name TEXT,
+  expires_at TEXT NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT NOT NULL,
+  sends INTEGER NOT NULL DEFAULT 1,
+  window_start TEXT NOT NULL
+);`)

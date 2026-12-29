@@ -16,6 +16,7 @@ import {
 } from './lib.js'
 import { playRouter } from './play.js'
 import { roomsRouter } from './rooms.js'
+import { emailAuthRouter } from './email-auth.js'
 import { safeFetchText } from './safe-fetch.js'
 import { listPresets, importPreset } from './presets.js'
 
@@ -921,6 +922,7 @@ app.post('/api/jump/:reqId/cancel', auth, (req, res) => {
 // Game mode routes
 app.use('/api', playRouter)
 app.use('/api', roomsRouter)
+app.use('/api', emailAuthRouter())
 
 // Turn any uncaught error into readable JSON and log the request context and stack
 app.use('/api', (err, req, res, _next) => {
