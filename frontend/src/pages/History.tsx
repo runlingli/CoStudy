@@ -31,7 +31,7 @@ export function HistoryPage({ me }: { me: Viewer }) {
 }
 
 function HistoryBody() {
-  const [tab, setTab] = useState<'rounds' | 'missed'>('rounds')
+  const [tab, setTab] = useState<'rounds' | 'missed' | 'people'>('rounds')
   const [data, setData] = useState<{ rounds: Round[]; missed: Missed[] } | null>(null)
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
@@ -52,6 +52,20 @@ function HistoryBody() {
   const rounds = (data?.rounds || []).filter((r) => (!topic || r.topic === topic) && has(s, r.topic, r.chapter, r.peer))
   const missed = (data?.missed || []).filter((m) => (!topic || m.topic === topic) && has(s, m.topic, m.chapter, m.q))
   const wins = rounds.filter((r) => r.win === 1).length
+  // One row per person: rounds together, my wins, last time, the topics
+  const people = useMemo(() => {
+    const m = new Map<string, { name: string; n: number; wins: number; last: string; topics: string[] }>()
+    for (const r of data?.rounds || []) {
+      const p = m.get(r.peer) || { name: r.peer, n: 0, wins: 0, last: r.at, topics: [] }
+      p.n += 1
+      if (r.win === 1) p.wins += 1
+      if (r.at > p.last) p.last = r.at
+      if (!p.topics.includes(r.topic)) p.topics.push(r.topic)
+      m.set(r.peer, p)
+    }
+    return [...m.values()].sort((a, b) => (a.last < b.last ? 1 : -1))
+  }, [data])
+  const shownPeople = people.filter((p) => has(s, p.name))
 
   const gotIt = async (k: string) => {
     await api('/history/got', { key: k }).catch(() => {})
@@ -70,6 +84,9 @@ function HistoryBody() {
           <button type="button" role="tab" aria-selected={tab === 'missed'} className={tab === 'missed' ? 'on' : ''} onClick={() => setTab('missed')}>
             Missed
           </button>
+          <button type="button" role="tab" aria-selected={tab === 'people'} className={tab === 'people' ? 'on' : ''} onClick={() => setTab('people')}>
+            People
+          </button>
         </div>
       </div>
       <label className="se">
@@ -77,12 +94,12 @@ function HistoryBody() {
         <input
           type="search"
           aria-label="Search"
-          placeholder={tab === 'rounds' ? 'Topic, chapter or name' : 'Topic, chapter or question'}
+          placeholder={tab === 'missed' ? 'Topic, chapter or question' : tab === 'people' ? 'Name' : 'Topic, chapter or name'}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
       </label>
-      {topics.length > 0 && (
+      {topics.length > 0 && tab !== 'people' && (
         <div className="tg">
           {['', ...topics].map((t) => (
             <button key={t || 'all'} type="button" className={'ch' + (topic === t ? ' on' : '')} onClick={() => setTopic(t)}>
@@ -134,6 +151,32 @@ function HistoryBody() {
               Show more
             </button>
           )}
+        </>
+      )}
+
+      {data && tab === 'people' && (
+        <>
+          <p className="cnt">
+            {shownPeople.length} {shownPeople.length === 1 ? 'person' : 'people'}
+          </p>
+          {!shownPeople.length && <p className="mt">{people.length ? 'Nothing matches.' : 'People you study with show up here.'}</p>}
+          <ul className="hl">
+            {shownPeople.map((p) => (
+              <li key={p.name}>
+                <button type="button" className="hr pr" onClick={() => { setTab('rounds'); setQ(p.name); setTopic('') }}>
+                  <Avatar who={1} name={p.name} cls="sm" />
+                  <div className="hn">
+                    <b><bdi>{p.name}</bdi></b>
+                    <span>{p.topics.join(', ')}</span>
+                  </div>
+                  <span className="dt">
+                    {p.n} {p.n === 1 ? 'round' : 'rounds'}, {p.wins} {p.wins === 1 ? 'win' : 'wins'}
+                  </span>
+                  <span className="dt">{day(p.last)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </>
       )}
 
