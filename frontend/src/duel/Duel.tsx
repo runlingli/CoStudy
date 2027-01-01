@@ -22,6 +22,7 @@ type Play = {
   chapterTitle: string
   names: [string, string]
   fails: number
+  strangers: boolean
   keep: { me: Record<string, number>; he: Record<string, number> }
   md: unknown[]
   qs: unknown[]
@@ -52,6 +53,7 @@ export default function DuelPage() {
             next: n,
             unlock: n ? `${n} unlocked together` : 'Topic finished together',
             on: n ? `On to ${n}` : 'Topic finished',
+            solo: `Chapter ${d.chapter} passed`,
             passed: `You both passed Chapter ${d.chapter}`,
           },
         })
@@ -105,6 +107,7 @@ export default function DuelPage() {
         art={SCENE_ART[p.scene ?? 4]}
         side={p.side}
         fails={p.fails}
+        strangers={p.strangers}
         keep={p.keep}
         onMove={onMove}
         onEnd={onEnd}

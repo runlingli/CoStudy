@@ -73,9 +73,8 @@ export function studyStats(userId, tz, t = Date.now()) {
   })
   const weeks = Array.from({ length: WEEKS }, (_, i) => {
     const start = shift(thisWeek, -7 * i)
-    let ms = 0
-    for (let d = 0; d < 7; d++) ms += perDay.get(shift(start, d)) || 0
-    return { start, seconds: sec(ms) }
+    const ms = Array.from({ length: 7 }, (_, d) => perDay.get(shift(start, d)) || 0)
+    return { start, seconds: sec(ms.reduce((a, b) => a + b, 0)), days: ms.map(sec) }
   })
 
   // One sitting in one room is a session, even with a short break in it
@@ -110,6 +109,7 @@ export function studyStats(userId, tz, t = Date.now()) {
       .sort((a, b) => b.start - a.start)
       .map(({ start, end, ms, ...x }) => ({
         ...x, start: new Date(start).toISOString(), end: new Date(end).toISOString(), seconds: sec(ms),
+        from: dayOf(start), to: dayOf(end), // calendar days, two when it ran past midnight
       })),
   }
 }

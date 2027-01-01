@@ -59,7 +59,7 @@ export function PersonPane({
             {blocked ? 'Unblock' : 'Block'}
           </button>
           <button type="button" className="b2 gl" onClick={() => setStep('report')}>Report</button>
-          {friend && !blocked && <button type="button" className="qt" onClick={() => setStep('remove')}>Remove friend</button>}
+          {friend && !blocked && <button type="button" className="qt" onClick={() => setStep('remove')}>Remove</button>}
         </>
       )}
       {step === 'report' && (
@@ -93,9 +93,9 @@ export function PersonPane({
       {step === 'remove' && (
         <>
           <h2>Remove {name}?</h2>
-          <p className="mt">You leave each other’s lists. Rooms you booked stay.</p>
+          <p className="mt">{'You leave each other’s lists\nBookings and history stay'}</p>
           <button type="button" className="b1" onClick={onClose}>Keep</button>
-          <button type="button" className="b2 gl" disabled={busy} onClick={() => send('remove', {}, onGone)}>Remove friend</button>
+          <button type="button" className="b2 gl" disabled={busy} onClick={() => send('remove', {}, onGone)}>Remove</button>
         </>
       )}
       {err && <p className="err" role="alert">{err}</p>}

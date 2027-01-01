@@ -128,6 +128,67 @@ test('two strangers play one chapter of Operating Systems', async () => {
   assert.equal(next.k, 'read')
 })
 
+test('strangers: whoever passes moves on, friends pass together', async () => {
+  const OS = 'operating-systems'
+  const join = async (name) => (await call(null, '/register', { username: name, password: 'pw' })).token
+  const [a, b, c] = [await join('sol'), await join('tam'), await join('uma')]
+  const seven = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2 }
+  const five = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 }
+  // Play one attempt from wherever the room is
+  const play = async (id, x, y, gx, gy) => {
+    if ((await call(x, `/rooms/${id}`)).k === 'both') await call(x, `/rooms/${id}/begin`, {})
+    for (const t of [x, y]) await call(t, `/rooms/${id}/ready`, {})
+    for (const t of [x, y]) await call(t, `/rooms/${id}/pick`, { scene: 0 })
+    await call(x, `/rooms/${id}/duel`, {})
+    const p = await call(x, `/rooms/${id}/play`)
+    await call(x, `/rooms/${id}/end`, { attempt: p.attempt, got: gx })
+    await call(y, `/rooms/${id}/end`, { attempt: p.attempt, got: gy })
+    return p
+  }
+
+  const { id } = await call(a, '/rooms', { topic: OS, chapter: 5, adult: true })
+  await call(b, '/rooms', { topic: OS, chapter: 5, adult: true })
+  // Both miss twice: strangers are not split up
+  await play(id, a, b, five, five)
+  assert.equal((await play(id, a, b, five, five)).strangers, true)
+  assert.equal((await call(a, `/rooms/${id}`)).k, 'pick')
+
+  await play(id, a, b, seven, five)
+  let ra = await call(a, `/rooms/${id}`), rb = await call(b, `/rooms/${id}`)
+  assert.equal(ra.k, 'solo')
+  assert.deepEqual(ra.solo, { passed: true, need: 0, gone: false })
+  assert.deepEqual(rb.solo, { passed: false, need: 2, gone: false })
+  assert.equal((await call(a, '/history')).rounds[0].pass, true)
+  assert.equal((await call(b, '/history')).rounds[0].pass, false)
+
+  // Trying again takes both, and keeps what each one mastered
+  assert.equal((await call(a, `/rooms/${id}/keep`, {})).k, 'keep')
+  assert.equal((await call(b, `/rooms/${id}`)).k, 'solo')
+  assert.equal((await call(b, `/rooms/${id}/keep`, {})).k, 'pick')
+  const again = await play(id, a, b, seven, five)
+  assert.deepEqual(again.keep.he, five)
+
+  // One leaves at no cost; the other still sees the result, without a second try
+  await call(a, `/rooms/${id}/leave`, {})
+  rb = await call(b, `/rooms/${id}`)
+  assert.equal(rb.k, 'solo')
+  assert.equal(rb.solo.gone, true)
+
+  // Invited by link: friends stay on the chapter together, then part after two tries
+  const f = await call(a, '/rooms', { topic: OS, chapter: 5, friend: true })
+  const { code } = await call(a, `/rooms/${f.id}`)
+  await call(c, '/rooms/join', { code, adult: true })
+  assert.equal((await play(f.id, a, c, seven, five)).strangers, false)
+  assert.equal((await call(a, `/rooms/${f.id}`)).k, 'pick')
+  await play(f.id, a, c, seven, five)
+  assert.equal((await call(a, `/rooms/${f.id}`)).k, 'closed')
+
+  // Once on each other's list, meeting in a public room is not a meeting of strangers
+  const g = await call(a, '/rooms', { topic: OS, chapter: 6 })
+  await call(c, '/rooms', { topic: OS, chapter: 6 })
+  assert.equal((await play(g.id, a, c, seven, five)).strangers, false)
+})
+
 test('booked rooms, check in, and reliability', async () => {
   const c = (await call(null, '/register', { username: 'cy', password: 'pw' })).token
   const d = (await call(null, '/register', { username: 'di', password: 'pw' })).token

@@ -338,4 +338,6 @@ CREATE TABLE IF NOT EXISTS watches (
 `)
 tryExec('ALTER TABLE rooms ADD COLUMN friend INTEGER NOT NULL DEFAULT 0') // joined by room number only, never listed
 tryExec('ALTER TABLE rooms ADD COLUMN hour INTEGER NOT NULL DEFAULT 0') // made by a study hour
+tryExec('ALTER TABLE rooms ADD COLUMN strangers INTEGER NOT NULL DEFAULT 0') // met in a public room: whoever passes moves on
+tryExec('ALTER TABLE round_log ADD COLUMN solo INTEGER NOT NULL DEFAULT 0') // strangers, and only one of them passed
 tryExec('ALTER TABLE plans ADD COLUMN prev TEXT') // the single time that was turned down, if there was one

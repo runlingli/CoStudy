@@ -83,6 +83,8 @@ test('time counts only while both are there, and splits at local midnight', () =
   assert.ok(Math.abs(s.today - 1200) <= 110, `${s.today}`)
   assert.equal(s.week, s.days[5].seconds + s.today)
   assert.equal(s.weeks[0].start, '2027-01-04')
+  assert.deepEqual(s.weeks[0].days.slice(3, 5), [s.days[5].seconds, s.today])
+  assert.deepEqual([s.sessions[0].from, s.sessions[0].to], ['2027-01-07', '2027-01-08'])
   assert.equal(s.sessions.length, 1)
   assert.equal(s.sessions[0].peer, `p${b}`)
   assert.equal(studyStats(b, 'UTC', now).days[5].seconds, 0, 'in UTC it was all Friday')

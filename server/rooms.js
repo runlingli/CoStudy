@@ -4,7 +4,7 @@ import express from 'express'
 import { db } from './db.js'
 import { auth, now } from './lib.js'
 import { loadPresets, importPreset } from './presets.js'
-import { befriend, isBlocked } from './people.js'
+import { areFriends, befriend, isBlocked } from './people.js'
 import { touchStudy } from './study.js'
 import { letter, mailTime, oneLine, sendMail, siteUrl } from './mail.js'
 import { isWatching, tellWatchers } from './watch.js'
@@ -93,8 +93,9 @@ function bookedRooms(topicId, chapter, fromMs, toMs, excludeUser) {
     )
 }
 
-// Pair the two people: a room pairing gets its own copy of the topic, every round open
-function pair(room) {
+// Pair the two people: a room pairing gets its own copy of the topic, every round open.
+// `met` is true when the app brought them together, not a link, a number or a plan.
+function pair(room, met = false) {
   const r = db
     .prepare(
       "INSERT INTO partnerships(user_a,user_b,invite_code,status,kind,created_at) VALUES(?,?,NULL,'active','room',?)",
@@ -103,7 +104,8 @@ function pair(room) {
   const pid = Number(r.lastInsertRowid)
   importPreset(room.topic_id, pid, room.host_id)
   db.prepare("UPDATE progress SET state='available' WHERE partnership_id=?").run(pid)
-  db.prepare('UPDATE rooms SET partnership_id=? WHERE id=?').run(pid, room.id)
+  const strangers = met && !areFriends(room.host_id, room.guest_id)
+  db.prepare('UPDATE rooms SET partnership_id=?, strangers=? WHERE id=?').run(pid, strangers ? 1 : 0, room.id)
 }
 
 // Book a room for two people who agreed on a time in a plan
@@ -123,7 +125,7 @@ export function hourRoom(topicId, chapter, startsAt, hostId, guestId) {
   const r = db
     .prepare('INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,guest_id,hour,created_at) VALUES(?,?,?,?,?,?,1,?)')
     .run(freshCode(), topicId, chapter, startsAt, hostId, guestId, now())
-  if (guestId) pair(reload(r.lastInsertRowid))
+  if (guestId) pair(reload(r.lastInsertRowid), true)
 }
 
 // The piece (round) of the room's chapter, in the room's own pairing
@@ -185,8 +187,13 @@ function view(room, userId) {
   const t = Date.now()
   const rounds = roundsIn(topic, room.chapter)
   const ahead = room.round + 1 < rounds || room.chapter + 1 < topic.chunks.length
+  const result = parse(room.result, null)
+  // One stranger passed and the other did not; it stays that way after either of them leaves
+  const gone = room.stage === 'closed'
+  const solo = !!result?.solo && (room.stage === 'solo' || (gone && room.closed_reason === 'stopped'))
   let k
-  if (room.stage === 'closed')
+  if (solo) k = !gone && (host ? room.host_keep : room.guest_keep) ? 'keep' : 'solo'
+  else if (gone)
     k = room.closed_reason === 'late' ? 'late' : room.closed_reason === 'stopped' && peer && ahead ? 'bye' : 'closed'
   else if (room.stage === 'lobby') {
     if (room.starts_at && t < ts(room.starts_at) - 10 * MIN && !meHere) k = 'booked'
@@ -233,7 +240,11 @@ function view(room, userId) {
     out.peerPick = host ? room.guest_pick : room.host_pick
     out.scene = room.scene
   }
-  if (k === 'done' || k === 'keep') {
+  if (solo) {
+    const n = host ? result.host : result.guest
+    out.solo = { passed: n >= PASS, need: Math.max(0, PASS - n), gone }
+  }
+  if (k === 'done' || k === 'keep' || k === 'solo') {
     out.lastRound = room.round + 1 >= rounds
     out.lastChapter = out.lastRound && room.chapter + 1 >= topic.chunks.length
   }
@@ -356,7 +367,7 @@ roomsRouter.post('/rooms', auth, (req, res) => {
     const live = liveRoom(t.id, chapter, req.userId)
     if (live) {
       db.prepare('UPDATE rooms SET guest_id=?, guest_here=? WHERE id=?').run(req.userId, now(), live.id)
-      pair(reload(live.id))
+      pair(reload(live.id), true)
       return res.json({ id: live.id })
     }
   }
@@ -380,7 +391,7 @@ roomsRouter.post('/rooms/:id/take', auth, (req, res) => {
     room.starts_at ? null : now(),
     room.id,
   )
-  pair(reload(room.id))
+  pair(reload(room.id), true)
   res.json({ id: room.id })
 })
 
@@ -590,6 +601,7 @@ function duelView(room, userId) {
     topic: t.title,
     chapter: room.chapter + 1,
     chapterTitle: ch?.title || '',
+    strangers: !!room.strangers,
     chapters: t.chunks.length,
     names: [me?.username || 'You', peer?.username || 'Partner'],
     fails: room.fails || 0,
@@ -663,9 +675,11 @@ roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
       const a = parse(r.host_end, []), b = parse(r.guest_end, [])
       const pass = a.length >= PASS && b.length >= PASS
       const fails = pass ? 0 : (r.fails || 0) + 1
-      const apart = !pass && fails >= 2
-      const result = JSON.stringify({ pass, apart, host: a.length, guest: b.length })
-      logRound(r, a, b, pass)
+      // Friends pass together and part after two tries; strangers each go at their own pace
+      const solo = !!r.strangers && !pass && (a.length >= PASS || b.length >= PASS)
+      const apart = !r.strangers && !pass && fails >= 2
+      const result = JSON.stringify({ pass, apart, solo, host: a.length, guest: b.length })
+      logRound(r, a, b, pass, solo)
       if (pass) {
         db.prepare(
           "UPDATE rooms SET stage='done', fails=0, host_got=NULL, guest_got=NULL, result=?, host_keep=0, guest_keep=0 WHERE id=?",
@@ -682,10 +696,12 @@ roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
           "UPDATE rooms SET stage='closed', closed_reason='apart', fails=?, result=? WHERE id=?",
         ).run(fails, result, r.id)
       } else {
-        // Keep what each side mastered, then play the round again
-        db.prepare(
-          "UPDATE rooms SET stage='pick', fails=?, result=?, host_got=?, guest_got=?, duel_n=duel_n+1, host_ready=0, guest_ready=0, host_pick=NULL, guest_pick=NULL, scene=NULL WHERE id=?",
-        ).run(fails, result, r.host_end, r.guest_end, r.id)
+        // Keep what each side mastered for the next try
+        db.prepare('UPDATE rooms SET fails=?, result=?, host_got=?, guest_got=? WHERE id=?').run(
+          fails, result, r.host_end, r.guest_end, r.id,
+        )
+        if (solo) db.prepare("UPDATE rooms SET stage='solo', host_keep=0, guest_keep=0 WHERE id=?").run(r.id)
+        else playAgain(r.id)
       }
     }
     db.exec('COMMIT')
@@ -696,16 +712,23 @@ roomsRouter.post('/rooms/:id/end', auth, (req, res) => {
   res.json(duelView(reload(room.id), req.userId))
 })
 
+// The same round once more, back at the scenes
+function playAgain(id) {
+  db.prepare(
+    "UPDATE rooms SET stage='pick', duel_n=duel_n+1, host_keep=0, guest_keep=0, host_ready=0, guest_ready=0, host_pick=NULL, guest_pick=NULL, scene=NULL WHERE id=?",
+  ).run(id)
+}
+
 // Saves a finished attempt for History, with the questions as they were played
-function logRound(r, a, b, pass) {
+function logRound(r, a, b, pass, solo) {
   const sc = (uid) => {
     const e = db.prepare("SELECT v FROM duel_events WHERE room_id=? AND attempt=? AND user_id=? AND k='score:0'").get(r.id, attemptOf(r), uid)
     return e ? parse(e.v, null) : null
   }
   const qs = (duelRound(r)?.qs || []).map((q) => [q.q, q.o[q.a], q.w])
   db.prepare(
-    'INSERT OR IGNORE INTO round_log(room_id,attempt,topic_id,chapter,host_id,guest_id,host_got,guest_got,host_score,guest_score,pass,qs,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-  ).run(r.id, attemptOf(r), r.topic_id, r.chapter, r.host_id, r.guest_id, JSON.stringify(a), JSON.stringify(b), sc(r.host_id), sc(r.guest_id), pass ? 1 : 0, JSON.stringify(qs), now())
+    'INSERT OR IGNORE INTO round_log(room_id,attempt,topic_id,chapter,host_id,guest_id,host_got,guest_got,host_score,guest_score,pass,solo,qs,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  ).run(r.id, attemptOf(r), r.topic_id, r.chapter, r.host_id, r.guest_id, JSON.stringify(a), JSON.stringify(b), sc(r.host_id), sc(r.guest_id), pass ? 1 : 0, solo ? 1 : 0, JSON.stringify(qs), now())
   befriend(r.host_id, r.guest_id)
 }
 
@@ -738,7 +761,8 @@ roomsRouter.get('/history', auth, (req, res) => {
     const me = host ? r.host_score : r.guest_score, he = host ? r.guest_score : r.host_score
     return {
       id: r.id, room: r.room_id, ...at, topic: where[0], chapter: where[1],
-      peer: name(host ? r.guest_id : r.host_id), peerId: host ? r.guest_id : r.host_id, cells, me, he, pass: !!r.pass,
+      peer: name(host ? r.guest_id : r.host_id), peerId: host ? r.guest_id : r.host_id, cells, me, he,
+      pass: !!r.pass || (!!r.solo && cells.filter(Boolean).length >= PASS), // mine, when strangers part
       win: me != null && he != null ? (me > he ? 1 : me < he ? -1 : 0) : null,
       at: r.created_at,
     }
@@ -754,15 +778,17 @@ roomsRouter.post('/history/got', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// After a round: both press Keep going to move to the next round or chapter
+// After a round: both press Keep going to move to the next round or chapter,
+// or Try again together when only one stranger passed
 roomsRouter.post('/rooms/:id/keep', auth, (req, res) => {
   const room = mine(req, res)
   if (!room) return
-  if (room.stage === 'done') {
+  if (room.stage === 'done' || room.stage === 'solo') {
     const col = room.host_id === req.userId ? 'host_keep' : 'guest_keep'
     db.prepare(`UPDATE rooms SET ${col}=1 WHERE id=?`).run(room.id)
     const r = reload(room.id)
-    if (r.host_keep && r.guest_keep) {
+    if (r.host_keep && r.guest_keep && r.stage === 'solo') playAgain(r.id)
+    else if (r.host_keep && r.guest_keep) {
       const t = topicById(r.topic_id)
       const more = r.round + 1 < roundsIn(t, r.chapter)
       const chapter = more ? r.chapter : r.chapter + 1

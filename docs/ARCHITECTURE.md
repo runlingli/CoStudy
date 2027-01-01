@@ -186,6 +186,7 @@ B:  POST /api/pieces/:id/skip/approve
 |---|---|
 | [server/plans.js](../server/plans.js) | 邀请好友或发链接，带 1 到 3 个时间；对方选一个、换时间或拒绝。选定后直接订好两人房间（`rooms.plan_id`），一方取消就关房，不对外开放 |
 | [server/reminders.js](../server/reminders.js) | 所有坐满两人的预约，开始前 10 分钟发邮件；已到场的不发，失败最多试 3 次 |
+| [server/rooms.js](../server/rooms.js) 的 `strangers` | 从公开房间或共学时间配到、当时不在彼此名单里的两人算陌生人：一人过线就进 `solo` 阶段，过线的去下一章，两人都同意才再来一次。用链接、房间号或约好的都算朋友，两人都过线才一起前进，连续两次没过就分开 |
 | [server/study-hour.js](../server/study-hour.js) | 每个主题每天当地晚 8 点的共学时间：先占位（`hour_seats`），开始前 10 分钟配对，先同一章，再最近的章节；落单的人收到邮件 |
 | [server/watch.js](../server/watch.js) | 没人时可以订阅某一章（`watches`），有人开房就发邮件；6 小时最多一封，30 天后失效 |
 | [server/account.js](../server/account.js) | 删除账号：清掉个人数据、取消预约；对方保留一起完成的轮次，名字变成 `Deleted user` |

@@ -193,8 +193,9 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   // ============ Waiting, both here, results ============
   const more = r.round + 1 < r.rounds
   const last = r.lastChapter
-  const img = ({ soon: 3, wait: 2, none: 2, both: 0, late: 2, done: 0, keep: 0, booked: 3, closed: 2, bye: 2, duel: 0 } as any)[k] ?? 2
+  const img = ({ soon: 3, wait: 2, none: 2, both: 0, late: 2, done: 0, keep: 0, booked: 3, closed: 2, bye: 2, solo: 0, duel: 0 } as any)[k] ?? 2
   const ct = `Chapter ${r.chapter + 1}, ${r.chapterTitle}`
+  const solo = r.solo // strangers, and only one of us passed
   const big =
     ({
       booked: 'Booked',
@@ -205,6 +206,7 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
       late: 'They didn’t show up',
       closed: 'This room is closed',
       bye: `${peer} has to go`,
+      solo: !solo?.passed ? 'Almost there' : last ? `All ${r.topic.chapters} chapters done` : `Chapter ${r.chapter + 1} passed`,
       done: more ? `Round ${r.round + 1} of ${r.rounds} done` : last ? `All ${r.topic.chapters} chapters done` : `Chapter ${r.chapter + 1} done`,
       keep: `Waiting for ${peer}`,
       duel: 'Starting the duel',
@@ -214,13 +216,17 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
       ? 'Your score stays the same'
       : k === 'bye'
         ? `Next, ${more ? r.chapterTitle : r.nextTitle}`
+      : k === 'solo'
+        ? !solo.passed ? `You need ${solo.need} more, ${peer} moves on` : last ? r.topic.title : `Next, ${more ? r.chapterTitle : r.nextTitle}`
+      : solo
+        ? `Trying ${r.chapterTitle} again`
       : k === 'done' || k === 'keep'
         ? `${more ? r.chapterTitle : last ? r.topic.title : `Next, ${r.nextTitle}`}\nwith ${peer}`
         : `${r.topic.title}\n${ct}${r.rounds > 1 ? `\nRound ${r.round + 1} of ${r.rounds}` : ''}${peer && k !== 'wait' ? `\nwith ${peer}` : ''}`
   const showNo = (k === 'wait' && !peer) || k === 'none'
   void tick
   const waited = r.startsAt ? 0 : Math.max(0, Math.floor((Date.now() - new Date(r.createdAt).getTime()) / 1000))
-  const bar = k === 'done' || k === 'keep'
+  const bar = k === 'done' || (k === 'keep' && !solo) || (k === 'solo' && solo.passed)
   const bn = more ? r.rounds : r.topic.chapters
   const bd = more ? r.round : r.chapter
 
@@ -231,7 +237,7 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   }
   const leave = (then: () => void) => act('leave').then(then)
 
-  const B: Record<string, [string | 0, (() => void) | 0, string | 0, (() => void) | 0]> = {
+  const B: Record<string, [string | 0, (() => void) | 0, string | 0 | false, (() => void) | 0]> = {
     booked: [0, 0, 'Back', home],
     soon: ['I’m here', () => act('here'), 0, 0],
     wait: peer ? [0, 0, 'Leave', () => leave(() => toTopic())] : [copied ? 'Link copied' : 'Copy link', copy, 'Leave', () => leave(() => toTopic())],
@@ -242,6 +248,11 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
     bye: ['Pick a time', () => setNext(true), 'Find someone else', () => nav(`/t/${r.topic.id}?c=${more ? r.chapter : r.chapter + 1}`)],
     done: last ? ['Home', () => leave(home), 0, 0] : ['Keep going', () => act('keep'), 'Pick a time', () => setNext(true)],
     keep: [0, 0, 'Stop here', () => leave(home)],
+    solo: [
+      !solo?.passed ? 'Find someone else' : last ? 'Home' : more ? 'Next round' : 'Next chapter',
+      () => leave(solo?.passed && last ? home : () => nav(`/t/${r.topic.id}?c=${solo?.passed && !more ? r.chapter + 1 : r.chapter}`)),
+      !solo?.gone && 'Try again together', () => act('keep'),
+    ],
     duel: [0, 0, 0, 0],
   }
   const [b1, on1, b2, on2] = B[k] || [0, 0, 0, 0]
@@ -282,7 +293,7 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
             </button>
           ) : null}
         </div>
-        {k === 'done' && !last && (
+        {((k === 'done' && !last) || (k === 'solo' && !(last && solo.passed))) && (
           <button type="button" className="qt" onClick={() => leave(home)}>
             Stop here
           </button>

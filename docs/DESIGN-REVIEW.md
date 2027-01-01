@@ -29,6 +29,7 @@
 - 共学时间 KStudyHour，举报 KReport，屏蔽名单 KBlocked，删除账号 KDeleteAccount。
 - 约同一个人下一次：KNextTime、KAskSent、KAskGot。
 - 四封邮件 MailCode、MailSoon、MailAsk、MailHere。
+- 陌生人局一人过线：KSoloPass、KSoloMiss。学习时长：KTime、KTimeDay。从名单里删人：KRemoveFriend。
 
 ## 和稿子不一样的地方
 
@@ -36,4 +37,5 @@
 - KStudyHour：开始前 10 分钟配对，先配同一章，再配最近的章节；落单的人会收到邮件。
 - KNextTime：两人还没一起学过时，多出选主题和章节的两个下拉框。
 - 首页的邀请卡片多一个 Another time，和邮件里的按钮一致。
-- 学习时长统计在 History 的 Time 页，稿子里没有。
+- KSoloPass、KSoloMiss：分数在对决结算页，按 Continue 回到房间页再选下一步；稿子里是同一页。
+- KSplit 还没按稿子做：朋友局连续两次没过线，房间直接关闭，没有 Try again together。
