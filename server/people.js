@@ -6,7 +6,7 @@ import { oneLine, sendMail } from './mail.js'
 
 export const peopleRouter = express.Router()
 
-export const REASONS = ['Rude or abusive', 'Sexual content', 'Spam or ads', 'Cheating', 'Something else']
+export const REASONS = ['Offensive name', 'Rude or useless hints', 'Left on purpose', 'Something else']
 const MAX_REPORTS_PER_DAY = 10
 
 // True when either one blocked the other
@@ -77,7 +77,7 @@ peopleRouter.get('/people', auth, (req, res) => {
     .all(req.userId)
   const blocked = db
     .prepare(
-      'SELECT u.id, u.username AS name FROM blocks b JOIN users u ON u.id=b.other_id WHERE b.user_id=? ORDER BY b.created_at DESC',
+      'SELECT u.id, u.username AS name, u.reliability FROM blocks b JOIN users u ON u.id=b.other_id WHERE b.user_id=? ORDER BY b.created_at DESC',
     )
     .all(req.userId)
   res.json({ people, blocked, reasons: REASONS })
@@ -106,7 +106,7 @@ peopleRouter.post('/people/:id/unblock', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-// Reports are stored, and mailed to REPORT_TO when that is set. The other person is not told.
+// A report also blocks. Reports are stored, and mailed to REPORT_TO when that is set. The other person is not told.
 peopleRouter.post('/people/:id/report', auth, (req, res) => {
   const id = other(req, res)
   if (!id) return
@@ -119,7 +119,7 @@ peopleRouter.post('/people/:id/report', auth, (req, res) => {
   const r = db
     .prepare('INSERT INTO reports(user_id,other_id,reason,note,created_at) VALUES(?,?,?,?,?)')
     .run(req.userId, id, reason, note, now())
-  if (req.body?.block === true) block(req.userId, id)
+  block(req.userId, id)
   if (process.env.REPORT_TO) {
     const name = (x) => oneLine(db.prepare('SELECT username FROM users WHERE id=?').get(x)?.username)
     sendMail({

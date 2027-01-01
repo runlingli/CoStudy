@@ -315,3 +315,27 @@ CREATE INDEX IF NOT EXISTS study_user ON study_log(user_id, last_at);
 `)
 tryExec('ALTER TABLE rooms ADD COLUMN host_seen INTEGER')
 tryExec('ALTER TABLE rooms ADD COLUMN guest_seen INTEGER')
+
+// Study hour: seats saved for 8 PM on one topic, turned into rooms of two shortly before it starts.
+// Watches: email me when someone opens a room on this chapter.
+db.exec(`
+CREATE TABLE IF NOT EXISTS hour_seats (
+  user_id INTEGER NOT NULL,
+  starts_at TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  chapter INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, starts_at)
+);
+CREATE TABLE IF NOT EXISTS watches (
+  user_id INTEGER NOT NULL,
+  topic_id TEXT NOT NULL,
+  chapter INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  mailed_at TEXT,
+  PRIMARY KEY (user_id, topic_id, chapter)
+);
+`)
+tryExec('ALTER TABLE rooms ADD COLUMN friend INTEGER NOT NULL DEFAULT 0') // joined by room number only, never listed
+tryExec('ALTER TABLE rooms ADD COLUMN hour INTEGER NOT NULL DEFAULT 0') // made by a study hour
+tryExec('ALTER TABLE plans ADD COLUMN prev TEXT') // the single time that was turned down, if there was one

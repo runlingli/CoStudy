@@ -4,7 +4,7 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import { db } from './db.js'
 import { auth, now } from './lib.js'
-import { mailTime, oneLine, sendMail, siteUrl } from './mail.js'
+import { letter, mailTime, oneLine, sendMail, siteUrl } from './mail.js'
 import { areFriends, befriend, isBlocked } from './people.js'
 import { bookFor, gate, topicById } from './rooms.js'
 
@@ -17,7 +17,7 @@ const HOUR = 3600 * 1000
 const FAR_MS = 60 * 24 * HOUR
 const STALE_MS = 3 * 24 * HOUR // with every time in the past, a plan waits this long for a new one
 
-const person = (id) => (id ? db.prepare('SELECT id,username,email,tz FROM users WHERE id=?').get(id) : null)
+const person = (id) => (id ? db.prepare('SELECT id,username,email,tz,reliability FROM users WHERE id=?').get(id) : null)
 const reload = (id) => db.prepare('SELECT * FROM plans WHERE id=?').get(id)
 const ahead = (plan) => JSON.parse(plan.times).filter((x) => Date.parse(x) > Date.now())
 const alive = (plan) =>
@@ -41,6 +41,9 @@ function readTimes(raw) {
   return ms.map((x) => new Date(x).toISOString())
 }
 
+const playedTogether = (a, b) =>
+  !!db.prepare('SELECT 1 FROM round_log WHERE (host_id=? AND guest_id=?) OR (host_id=? AND guest_id=?)').get(a, b, b, a)
+
 function view(plan, userId) {
   const topic = topicById(plan.topic_id)
   const mine = plan.from_id === userId
@@ -48,33 +51,47 @@ function view(plan, userId) {
   return {
     id: plan.id,
     mine,
-    peer: peer ? { id: peer.id, name: peer.username } : null,
+    peer: peer ? { id: peer.id, name: peer.username, reliability: peer.reliability } : null,
     topic: { id: topic.id, title: topic.title },
     chapter: plan.chapter,
     chapterTitle: topic.chunks[plan.chapter].title,
     times: ahead(plan),
+    prev: plan.prev,
+    again: !!peer && playedTogether(userId, peer.id),
+    state: plan.status,
+    linked: !!plan.to_id, // the seat has a name on it, so the two can block or report each other
+    room: plan.room_id,
+    startsAt: plan.room_id ? db.prepare('SELECT starts_at FROM rooms WHERE id=?').get(plan.room_id)?.starts_at : null,
     myTurn: plan.to_id ? plan.turn_id === userId : !mine,
-    token: mine && !plan.to_id ? plan.token : null,
+    token: mine ? plan.token : null,
   }
 }
 
-// Mail never holds up or fails the request
-function tell(toId, subject, lines) {
+// Mail never holds up or fails the request. build(to) returns { lines, title?, ...letter options }
+function tell(toId, subject, build) {
   const to = person(toId)
   if (!to?.email) return
-  sendMail({ to: to.email, subject, text: lines(to).join('\n') }).catch((e) => console.error('[mail]', e.message))
+  const { lines, title = subject, ...rest } = build(to)
+  const text = [...lines, '', ...(rest.buttons || []).map(([t, u]) => `${t}: ${u}`)].join('\n')
+  sendMail({ to: to.email, subject, text, html: letter({ title, lines, ...rest }) }).catch((e) =>
+    console.error('[mail]', e.message),
+  )
 }
 const about = (plan) => {
   const t = topicById(plan.topic_id)
-  return `${t.title}, chapter ${plan.chapter + 1}, ${t.chunks[plan.chapter].title}`
+  return [t.title, `Chapter ${plan.chapter + 1}, ${t.chunks[plan.chapter].title}`]
 }
+// Each time is a button. It only opens the plan with that time picked: the answer itself is a tap on the page.
 function mailAsk(plan, fromId, toId, again) {
   const name = oneLine(person(fromId).username)
-  tell(toId, again ? `${name} suggested another time` : `${name} wants to study with you`, (to) => [
-    about(plan), '',
-    ...JSON.parse(plan.times).map((x) => mailTime(x, to.tz)), '',
-    `Pick a time: ${siteUrl()}/`,
-  ])
+  const url = `${siteUrl()}${plan.token ? `/plan/${plan.token}?` : `/?ask=${plan.id}&`}`
+  tell(toId, again ? `${name} suggested another time` : `${name} wants to study with you`, (to) => ({
+    art: 'ask',
+    title: again ? `${name} suggested another time` : playedTogether(fromId, toId) ? `${name} wants to keep going` : `${name} wants to study with you`,
+    lines: [...about(plan), 'Pick the time that works'],
+    buttons: JSON.parse(plan.times).map((x) => [mailTime(x, to.tz), `${url}t=${encodeURIComponent(x)}`]),
+    foot: ['No reply needed if you can’t.', `Block ${name}`, `${url}who=1`],
+  }))
 }
 
 plansRouter.get('/plans', auth, (req, res) => {
@@ -118,9 +135,13 @@ plansRouter.post('/plans', auth, (req, res) => {
 // The plan behind a shared link, for whoever holds it
 plansRouter.get('/plans/link/:token', auth, (req, res) => {
   const plan = db.prepare('SELECT * FROM plans WHERE token=?').get(req.params.token)
-  const ok =
-    plan && alive(plan) && !isBlocked(plan.from_id, req.userId) &&
-    (!plan.to_id || plan.to_id === req.userId || plan.from_id === req.userId)
+  const inIt = plan && (plan.to_id === req.userId || plan.from_id === req.userId)
+  // Once agreed, the two still see it until their room is over
+  const booked =
+    plan?.status === 'agreed' &&
+    !!db.prepare("SELECT 1 FROM rooms WHERE id=? AND stage!='closed'").get(plan.room_id)
+  const ok = plan && (alive(plan) || booked) && !isBlocked(plan.from_id, inIt ? plan.to_id : req.userId)
+  if (ok && plan.to_id && !inIt) return res.status(409).json({ error: 'This seat is taken' })
   if (!ok) return res.status(404).json({ error: 'This invite is gone' })
   res.json(view(plan, req.userId))
 })
@@ -155,9 +176,11 @@ plansRouter.post('/plans/:id/agree', auth, (req, res) => {
   )
   befriend(req.userId, peer)
   const name = oneLine(person(req.userId).username)
-  tell(peer, `${name} said yes`, (to) => [
-    mailTime(time, to.tz), about(plan), '', 'We’ll email you 10 minutes before.', `${siteUrl()}/`,
-  ])
+  tell(peer, `${name} said yes`, (to) => ({
+    title: `${name} is coming`,
+    lines: [mailTime(time, to.tz), ...about(plan), 'We’ll email you 10 minutes before.'],
+    buttons: [['See your booking', `${siteUrl()}/`]],
+  }))
   res.json({ room: roomId })
 })
 
@@ -169,8 +192,9 @@ plansRouter.post('/plans/:id/times', auth, (req, res) => {
   if (!times) return res.status(400).json({ error: 'Pick one to three times in the future' })
   if (!gate(req, res)) return
   const peer = peerOf(plan, req.userId)
-  db.prepare('UPDATE plans SET times=?, turn_id=?, to_id=COALESCE(to_id,?), updated_at=? WHERE id=?').run(
-    JSON.stringify(times), peer, req.userId, now(), plan.id,
+  const old = JSON.parse(plan.times)
+  db.prepare('UPDATE plans SET prev=?, times=?, turn_id=?, to_id=COALESCE(to_id,?), updated_at=? WHERE id=?').run(
+    old.length === 1 ? old[0] : null, JSON.stringify(times), peer, req.userId, now(), plan.id,
   )
   const next = reload(plan.id)
   mailAsk(next, req.userId, peer, true)
@@ -185,6 +209,6 @@ plansRouter.post('/plans/:id/close', auth, (req, res) => {
   const no = plan.turn_id === req.userId
   db.prepare('UPDATE plans SET status=?, updated_at=? WHERE id=?').run(no ? 'declined' : 'cancelled', now(), plan.id)
   if (no && topicById(plan.topic_id)?.chunks[plan.chapter])
-    tell(peerOf(plan, req.userId), `${oneLine(person(req.userId).username)} can’t make it`, () => [about(plan), '', `${siteUrl()}/`])
+    tell(peerOf(plan, req.userId), `${oneLine(person(req.userId).username)} can’t make it`, () => ({ lines: about(plan), buttons: [['Open CoStudy', `${siteUrl()}/`]] }))
   res.json({ ok: true })
 })

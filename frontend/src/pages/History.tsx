@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import Shell, { type Viewer } from '../Shell'
 import { api } from '../api'
-import { Avatar, SearchIcon } from '../ui'
+import { Avatar, MoreIcon, SearchIcon, clean } from '../ui'
 import { PersonPane, type Person } from './People'
-import { PlanPane } from './Plans'
+import { NextPane, type Next } from './Plans'
 import { StudyTime } from './StudyTime'
 
 type Round = {
   id: number
+  topicId: string
+  c: number
+  nextTitle: string | null
   topic: string
   chapter: string
   peer: string
@@ -21,9 +25,15 @@ type Round = {
 }
 type Missed = { key: string; topic: string; chapter: string; q: string; a: string; why: string; times: number }
 
-const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const month = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 const has = (q: string, ...xs: string[]) => !q || xs.some((x) => x.toLowerCase().includes(q))
+
+// The chapter to suggest after this round
+const nextOf = (r: Round): Next => {
+  const on = r.pass && r.nextTitle !== null
+  return { topic: r.topicId, title: r.topic, chapter: on ? r.c + 1 : r.c, chapterTitle: on ? (r.nextTitle as string) : r.chapter }
+}
 
 // History from the design: every round (newest first, by month), and the questions you missed
 export function HistoryPage({ me }: { me: Viewer }) {
@@ -35,6 +45,7 @@ export function HistoryPage({ me }: { me: Viewer }) {
 }
 
 function HistoryBody() {
+  const nav = useNavigate()
   const [tab, setTab] = useState<'rounds' | 'missed' | 'people' | 'time'>('rounds')
   const [data, setData] = useState<{ rounds: Round[]; missed: Missed[] } | null>(null)
   const [err, setErr] = useState('')
@@ -42,9 +53,9 @@ function HistoryBody() {
   const [topic, setTopic] = useState('')
   const [shown, setShown] = useState<Record<string, boolean>>({})
   const [limit, setLimit] = useState(20)
-  const [folk, setFolk] = useState<{ people: Person[]; blocked: Person[] } | null>(null)
+  const [folk, setFolk] = useState<{ people: Person[] } | null>(null)
   const [person, setPerson] = useState<Person | null>(null)
-  const [ask, setAsk] = useState<Person | null>(null)
+  const [ask, setAsk] = useState<(Person & { next?: Next }) | null>(null)
   const loadFolk = () => api('/people').then(setFolk).catch((e) => setErr(e.message))
 
   useEffect(() => {
@@ -70,9 +81,8 @@ function HistoryBody() {
           return {
             ...f,
             n: rs.length,
-            wins: rs.filter((r) => r.win === 1).length,
             last: rs[0]?.at || '',
-            topics: [...new Set(rs.map((r) => r.topic))],
+            next: rs[0] && nextOf(rs[0]),
           }
         })
         .sort((a, b) => (a.last < b.last ? 1 : -1)),
@@ -177,41 +187,19 @@ function HistoryBody() {
             {shownPeople.length} {shownPeople.length === 1 ? 'person' : 'people'}
           </p>
           {!shownPeople.length && <p className="mt">{people.length ? 'Nothing matches.' : 'People you study with show up here.'}</p>}
-          <ul className="hl">
+          <ul className="pe p4">
             {shownPeople.map((p) => (
               <li key={p.id}>
-                <button type="button" className="hr pr" onClick={() => setPerson(p)}>
-                  <Avatar who={1} name={p.name} cls="sm" />
-                  <div className="hn">
-                    <b><bdi>{p.name}</bdi></b>
-                    <span>{p.topics.join(', ') || 'No rounds yet'}</span>
-                  </div>
-                  <span className="dt">
-                    {p.n} {p.n === 1 ? 'round' : 'rounds'}, {p.wins} {p.wins === 1 ? 'win' : 'wins'}
-                  </span>
-                  <span className="dt">{p.last && day(p.last)}</span>
+                <Avatar who={1} name={p.name} />
+                <button type="button" className="pn11" onClick={() => { setTab('rounds'); setQ(p.name); setTopic('') }}>
+                  <b><bdi>{clean(p.name)}</bdi></b>
+                  <small>{p.n ? `${p.n} ${p.n === 1 ? 'round' : 'rounds'}, ${day(p.last)}` : 'No rounds yet'}</small>
                 </button>
+                <button type="button" className="mo9" aria-label={`More about ${clean(p.name)}`} onClick={() => setPerson(p)}><MoreIcon /></button>
+                <button type="button" className="b2" onClick={() => setAsk(p)}>Ask</button>
               </li>
             ))}
           </ul>
-          {folk.blocked.length > 0 && (
-            <ul className="hl">
-              {folk.blocked.map((p, i) => (
-                <li key={p.id}>
-                  {i === 0 && <h2>Blocked</h2>}
-                  <div className="hr bl">
-                    <Avatar who={1} name={p.name} cls="sm" />
-                    <div className="hn">
-                      <b><bdi>{p.name}</bdi></b>
-                    </div>
-                    <button type="button" className="ch" onClick={() => api(`/people/${p.id}/unblock`, {}).then(loadFolk).catch((e) => setErr(e.message))}>
-                      Unblock
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
         </>
       )}
       {person && (
@@ -220,11 +208,9 @@ function HistoryBody() {
           friend
           onClose={() => setPerson(null)}
           onGone={() => { setPerson(null); loadFolk() }}
-          onPlan={() => { setPerson(null); setAsk(person) }}
-          onRounds={() => { setPerson(null); setTab('rounds'); setQ(person.name); setTopic('') }}
         />
       )}
-      {ask && <PlanPane to={ask} onClose={() => setAsk(null)} />}
+      {ask && <NextPane to={ask} next={ask.next} onSent={() => nav('/')} onClose={() => setAsk(null)} />}
 
       {data && tab === 'missed' && (
         <>

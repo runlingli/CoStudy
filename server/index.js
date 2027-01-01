@@ -20,6 +20,9 @@ import { emailAuthRouter } from './email-auth.js'
 import { peopleRouter, isBlocked } from './people.js'
 import { plansRouter } from './plans.js'
 import { studyRouter } from './study.js'
+import { hourRouter } from './study-hour.js'
+import { watchRouter } from './watch.js'
+import { accountRouter } from './account.js'
 import { startReminders } from './reminders.js'
 import { validZone } from './mail.js'
 import { safeFetchText } from './safe-fetch.js'
@@ -938,6 +941,9 @@ app.use('/api', emailAuthRouter())
 app.use('/api', peopleRouter)
 app.use('/api', plansRouter)
 app.use('/api', studyRouter)
+app.use('/api', hourRouter)
+app.use('/api', watchRouter)
+app.use('/api', accountRouter)
 
 // Turn any uncaught error into readable JSON and log the request context and stack
 app.use('/api', (err, req, res, _next) => {

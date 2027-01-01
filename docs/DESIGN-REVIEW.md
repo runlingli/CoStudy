@@ -22,12 +22,18 @@
 
 - 战绩页（KHistory、KMissed、KPeople）：每一局都存下来（新表 round_log），按月份分组，8 个小格显示每题是自己答对、被救回还是没救回，赢的一方分数带颜色；答错的题汇总，Show answer 后 Got it 就不再出现；第三栏 People 每人一行，点进去看和这个人的所有局。头像面板里加了 History 入口。服务端测试 14 个全过。
 
-## 还没做的画面
+## 已按稿子做完的画面
 
-- 约朋友定时间的往返：KInvite、KInviteOpen、KReply、KAnotherTime、KComing（需要发邮件）。
-- 注册和邮箱验证码：KSignUp、KSignUpCode、KLogIn（现在还是用户名加密码）。
+- 约朋友定时间的往返：KInvite、KInviteOpen、KReply、KAnotherTime、KComing。
+- 注册和邮箱验证码：KSignUp、KSignUpCode、KLogIn。
 - 共学时间 KStudyHour，举报 KReport，屏蔽名单 KBlocked，删除账号 KDeleteAccount。
 - 约同一个人下一次：KNextTime、KAskSent、KAskGot。
 - 四封邮件 MailCode、MailSoon、MailAsk、MailHere。
 
-建议下一步先做「注册和邮箱验证码」，因为约朋友、提醒和约下一次都要用到邮箱。
+## 和稿子不一样的地方
+
+- KInviteOpen：稿子里朋友填个名字就能入座，现在要先用邮箱登录。要不要支持不注册的访客，等第一版范围定了再说。
+- KStudyHour：开始前 10 分钟配对，先配同一章，再配最近的章节；落单的人会收到邮件。
+- KNextTime：两人还没一起学过时，多出选主题和章节的两个下拉框。
+- 首页的邀请卡片多一个 Another time，和邮件里的按钮一致。
+- 学习时长统计在 History 的 Time 页，稿子里没有。

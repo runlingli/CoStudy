@@ -6,7 +6,8 @@ import { auth, now } from './lib.js'
 import { loadPresets, importPreset } from './presets.js'
 import { befriend, isBlocked } from './people.js'
 import { touchStudy } from './study.js'
-import { mailTime, oneLine, sendMail } from './mail.js'
+import { letter, mailTime, oneLine, sendMail, siteUrl } from './mail.js'
+import { isWatching, tellWatchers } from './watch.js'
 
 export const roomsRouter = express.Router()
 
@@ -71,7 +72,7 @@ function liveRoom(topicId, chapter, excludeUser) {
   const since = new Date(Date.now() - SEEN_MS).toISOString()
   return db
     .prepare(
-      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NULL AND guest_id IS NULL AND stage='lobby' AND host_here>=? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY id LIMIT 1`,
+      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NULL AND guest_id IS NULL AND friend=0 AND stage='lobby' AND host_here>=? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY id LIMIT 1`,
     )
     .get(topicId, chapter, since, excludeUser || 0, excludeUser || 0, excludeUser || 0)
 }
@@ -79,7 +80,7 @@ function liveRoom(topicId, chapter, excludeUser) {
 function bookedRooms(topicId, chapter, fromMs, toMs, excludeUser) {
   return db
     .prepare(
-      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NOT NULL AND guest_id IS NULL AND stage='lobby' AND starts_at>=? AND starts_at<? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY starts_at`,
+      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NOT NULL AND guest_id IS NULL AND friend=0 AND stage='lobby' AND starts_at>=? AND starts_at<? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY starts_at`,
     )
     .all(
       topicId,
@@ -115,6 +116,14 @@ export function bookFor(plan, hostId, guestId, startsAt) {
   const id = Number(r.lastInsertRowid)
   pair(db.prepare('SELECT * FROM rooms WHERE id=?').get(id))
   return id
+}
+
+// A room from a study hour; without a guest it stays open for others to join
+export function hourRoom(topicId, chapter, startsAt, hostId, guestId) {
+  const r = db
+    .prepare('INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,guest_id,hour,created_at) VALUES(?,?,?,?,?,?,1,?)')
+    .run(freshCode(), topicId, chapter, startsAt, hostId, guestId, now())
+  if (guestId) pair(reload(r.lastInsertRowid))
 }
 
 // The piece (round) of the room's chapter, in the room's own pairing
@@ -174,8 +183,11 @@ function view(room, userId) {
   const meHere = host ? room.host_here : room.guest_here
   const peerHere = host ? room.guest_here : room.host_here
   const t = Date.now()
+  const rounds = roundsIn(topic, room.chapter)
+  const ahead = room.round + 1 < rounds || room.chapter + 1 < topic.chunks.length
   let k
-  if (room.stage === 'closed') k = room.closed_reason === 'late' ? 'late' : 'closed'
+  if (room.stage === 'closed')
+    k = room.closed_reason === 'late' ? 'late' : room.closed_reason === 'stopped' && peer && ahead ? 'bye' : 'closed'
   else if (room.stage === 'lobby') {
     if (room.starts_at && t < ts(room.starts_at) - 10 * MIN && !meHere) k = 'booked'
     else if (room.starts_at && !meHere) k = 'soon'
@@ -190,7 +202,6 @@ function view(room, userId) {
     k = 'keep' // finished the duel, the partner is still playing
   } else k = room.stage // read | pick | duel
 
-  const rounds = roundsIn(topic, room.chapter)
   const out = {
     id: room.id,
     code: room.code,
@@ -207,6 +218,8 @@ function view(room, userId) {
     createdAt: room.created_at,
     waited: Math.max(0, Math.floor((t - ts(room.starts_at || room.created_at)) / 1000)),
     sessionId: room.session_id,
+    friend: !!room.friend,
+    watching: k === 'none' && isWatching(userId, room.topic_id, room.chapter),
   }
   if (k === 'read') {
     const pc = topic.chunks[room.chapter]?.pieces[room.round]
@@ -272,6 +285,7 @@ roomsRouter.get('/topics/:id', auth, (req, res) => {
         title: c.title,
         rounds: c.pieces.length,
         live: lu ? { room: live.id, name: lu.username, reliability: lu.reliability } : null,
+        watching: isWatching(req.userId, t.id, i),
         booked: bookedRooms(t.id, i, Date.now(), start.getTime() + days * 24 * 60 * MIN, req.userId)
           .length,
       }
@@ -318,8 +332,8 @@ export function gate(req, res) {
     db.prepare('UPDATE users SET adult=1 WHERE id=?').run(req.userId)
   }
   if (u.reliability < LOW_SCORE) {
-    const upcoming = activeRooms(req.userId).filter((r) => r.stage === 'lobby' && r.starts_at)
-    if (upcoming.length) {
+    const upcoming = activeRooms(req.userId).some((r) => r.stage === 'lobby' && r.starts_at)
+    if (upcoming || db.prepare('SELECT 1 FROM hour_seats WHERE user_id=?').get(req.userId)) {
       res.status(400).json({ error: 'Below 60 reliability you can hold one booking at a time' })
       return false
     }
@@ -336,8 +350,9 @@ roomsRouter.post('/rooms', auth, (req, res) => {
   if (at && (isNaN(at) || at.getTime() < Date.now() - MIN))
     return res.status(400).json({ error: 'Pick a time in the future' })
   if (!gate(req, res)) return
+  const friend = req.body?.friend === true // a room to share by link, out of everyone else's sight
   // "Now": sit in someone's live room if there is one, otherwise open a new one
-  if (!at) {
+  if (!at && !friend) {
     const live = liveRoom(t.id, chapter, req.userId)
     if (live) {
       db.prepare('UPDATE rooms SET guest_id=?, guest_here=? WHERE id=?').run(req.userId, now(), live.id)
@@ -347,15 +362,16 @@ roomsRouter.post('/rooms', auth, (req, res) => {
   }
   const r = db
     .prepare(
-      'INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,host_here,created_at) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,host_here,friend,created_at) VALUES(?,?,?,?,?,?,?,?)',
     )
-    .run(freshCode(), t.id, chapter, at ? at.toISOString() : null, req.userId, at ? null : now(), now())
+    .run(freshCode(), t.id, chapter, at ? at.toISOString() : null, req.userId, at ? null : now(), friend ? 1 : 0, now())
+  if (!at && !friend) tellWatchers(t, chapter, req.userId)
   res.json({ id: Number(r.lastInsertRowid) })
 })
 
 roomsRouter.post('/rooms/:id/take', auth, (req, res) => {
   const room = db.prepare('SELECT * FROM rooms WHERE id=?').get(req.params.id)
-  if (!room || room.stage !== 'lobby' || isBlocked(room.host_id, req.userId)) return res.status(404).json({ error: 'This room is gone' })
+  if (!room || room.stage !== 'lobby' || (room.friend && room.host_id !== req.userId) || isBlocked(room.host_id, req.userId)) return res.status(404).json({ error: 'This room is gone' })
   if (room.host_id === req.userId) return res.json({ id: room.id })
   if (room.guest_id) return res.status(409).json({ error: 'Someone just took this seat' })
   if (!gate(req, res)) return
@@ -709,6 +725,7 @@ roomsRouter.get('/history', auth, (req, res) => {
     const mine = Object.fromEntries(parse(host ? r.host_got : r.guest_got, []))
     const cells = Array.from({ length: ROUND }, (_, i) => mine[i] || 0)
     const qs = parse(r.qs, [])
+    const at = { topicId: r.topic_id, c: r.chapter, nextTitle: t?.chunks[r.chapter + 1]?.title || null }
     const where = [t?.title || r.topic_id, t?.chunks?.[r.chapter]?.title || `Chapter ${r.chapter + 1}`]
     cells.forEach((c, i) => {
       if (c || !qs[i]) return
@@ -720,7 +737,7 @@ roomsRouter.get('/history', auth, (req, res) => {
     })
     const me = host ? r.host_score : r.guest_score, he = host ? r.guest_score : r.host_score
     return {
-      id: r.id, room: r.room_id, topic: where[0], chapter: where[1],
+      id: r.id, room: r.room_id, ...at, topic: where[0], chapter: where[1],
       peer: name(host ? r.guest_id : r.host_id), peerId: host ? r.guest_id : r.host_id, cells, me, he, pass: !!r.pass,
       win: me != null && he != null ? (me > he ? 1 : me < he ? -1 : 0) : null,
       at: r.created_at,
@@ -763,36 +780,41 @@ roomsRouter.post('/rooms/:id/keep', auth, (req, res) => {
   res.json(view(reload(room.id), req.userId))
 })
 
-// Leave or cancel. Cancelling a booked, paired room in its last hour costs reliability.
+// Leave or cancel. Cancelling a booked, paired room in its last hour costs reliability, unless it is free.
+function leaveRoom(room, userId, free = false) {
+  const host = room.host_id === userId
+  const close = (why) => db.prepare("UPDATE rooms SET stage='closed', closed_reason=? WHERE id=?").run(why, room.id)
+  if (room.stage === 'lobby') {
+    if (!free && room.starts_at && room.guest_id && ts(room.starts_at) - Date.now() < 60 * MIN)
+      adjustReliability(userId, room.id, -10, 'Cancel in the last hour')
+    // A guest steps out and the host keeps the room, except a planned room, which is for these two only
+    if (!host && !room.plan_id)
+      return void db.prepare('UPDATE rooms SET guest_id=NULL, guest_here=NULL, partnership_id=NULL WHERE id=?').run(room.id)
+    close('left')
+    const to = room.starts_at && db.prepare('SELECT email,tz FROM users WHERE id=?').get(host ? room.guest_id : room.host_id)
+    if (to?.email) {
+      const title = `${oneLine(user(userId).username)} cancelled`
+      const lines = [mailTime(room.starts_at, to.tz), `${topicById(room.topic_id).title}, chapter ${room.chapter + 1}`]
+      sendMail({
+        to: to.email,
+        subject: title,
+        text: lines.join('\n'),
+        html: letter({ title, lines, buttons: [['Find another time', `${siteUrl()}/t/${room.topic_id}?c=${room.chapter}`]] }),
+      }).catch((e) => console.error('[mail]', e.message))
+    }
+  } else if (['read', 'pick', 'duel'].includes(room.stage)) {
+    if (!free) adjustReliability(userId, room.id, -10, 'Leave halfway')
+    close('left')
+  } else {
+    close('stopped')
+  }
+}
+export const leaveAll = (userId) => activeRooms(userId).forEach((r) => leaveRoom(r, userId, true))
+
 roomsRouter.post('/rooms/:id/leave', auth, (req, res) => {
   const room = mine(req, res)
   if (!room) return
-  const host = room.host_id === req.userId
-  if (room.stage === 'lobby') {
-    if (room.starts_at && room.guest_id && ts(room.starts_at) - Date.now() < 60 * MIN)
-      adjustReliability(req.userId, room.id, -10, 'Cancel in the last hour')
-    if (room.plan_id) {
-      // A planned room is for these two only, so it closes, and the other one hears about it
-      db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
-      const to = db.prepare('SELECT email,tz FROM users WHERE id=?').get(host ? room.guest_id : room.host_id)
-      if (to?.email)
-        sendMail({
-          to: to.email,
-          subject: `${oneLine(user(req.userId).username)} cancelled`,
-          text: `${mailTime(room.starts_at, to.tz)}\n${topicById(room.topic_id).title}, chapter ${room.chapter + 1}`,
-        }).catch((e) => console.error('[mail]', e.message))
-    } else if (!host) {
-      // The guest steps out; the host keeps the room
-      db.prepare('UPDATE rooms SET guest_id=NULL, guest_here=NULL, partnership_id=NULL WHERE id=?').run(room.id)
-    } else {
-      db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
-    }
-  } else if (['read', 'pick', 'duel'].includes(room.stage)) {
-    adjustReliability(req.userId, room.id, -10, 'Leave halfway')
-    db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
-  } else {
-    db.prepare("UPDATE rooms SET stage='closed', closed_reason='stopped' WHERE id=?").run(room.id)
-  }
+  if (room.stage !== 'closed') leaveRoom(room, req.userId)
   res.json({ ok: true })
 })
 

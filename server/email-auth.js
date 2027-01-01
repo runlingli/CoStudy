@@ -5,7 +5,7 @@ import { Router } from 'express'
 import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { db } from './db.js'
 import { now } from './lib.js'
-import { sendMail } from './mail.js'
+import { letter, sendMail } from './mail.js'
 
 const CODE_TTL_MS = 10 * 60 * 1000
 const RESEND_GAP_MS = 30 * 1000
@@ -55,6 +55,10 @@ export function emailAuthRouter() {
         to: email,
         subject: `${code} is your CoStudy code`,
         text: `Your CoStudy code is ${code}. It works for 10 minutes.\n\nIf you did not ask for it, you can ignore this email.`,
+        html: letter({
+          title: code, code: true, lines: ['Enter this code to continue. It works for 10 minutes.'],
+          foot: 'Didn’t ask for this? You can ignore it.',
+        }),
       })
       const out = { sent: true, isNew: !user }
       if (process.env.MAIL_ECHO === '1') out.devCode = code // tests and local runs only

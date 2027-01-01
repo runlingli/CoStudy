@@ -127,35 +127,154 @@ export const RULES: [string, string][] = [
   ['No-show', '−20'],
 ]
 
-export function ScorePane({ dark, setDark, onClose, onHistory }: { dark: boolean; setDark: (v: boolean) => void; onClose: () => void; onHistory?: () => void }) {
+export const MoreIcon = () => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="currentColor">
+    <circle cx="5" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="19" cy="12" r="2" />
+  </svg>
+)
+const NextIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+)
+
+// Your own pane: history, reliability, blocked people, dark mode, log out, delete account
+type Blocked = { id: number; name: string }
+export function YouPane({ name, dark, setDark, onClose, onHistory, onSignOut }: {
+  name: string
+  dark: boolean
+  setDark: (v: boolean) => void
+  onClose: () => void
+  onHistory: () => void
+  onSignOut: () => void
+}) {
+  const [step, setStep] = useState<'you' | 'rely' | 'blocked' | 'delete' | 'deleted'>('you')
   const [score, setScore] = useState<number | null>(null)
+  const [rounds, setRounds] = useState<number | null>(null)
+  const [blocked, setBlocked] = useState<Blocked[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const loadBlocked = () => api('/people').then((d) => setBlocked(d.blocked))
   useEffect(() => {
-    api('/reliability').then((d) => setScore(d.score)).catch(() => {})
+    const fail = (e: Error) => setErr(e.message)
+    api('/reliability').then((d) => setScore(d.score)).catch(fail)
+    api('/history').then((d) => setRounds(d.rounds.length)).catch(fail)
+    loadBlocked().catch(fail)
   }, [])
+  const act = async (path: string, body: object, then: () => unknown) => {
+    setBusy(true)
+    setErr('')
+    try {
+      await api(path, body)
+      await then()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const close = step === 'deleted' ? onSignOut : onClose
+  const label = { you: 'You', rely: 'Reliability', blocked: 'Blocked', delete: 'Delete account', deleted: 'Delete account' }[step]
   return (
-    <Pane label="Reliability" onClose={onClose}>
-      <h2>Reliability</h2>
-      {onHistory && (
-        <button type="button" className="sw hb" onClick={onHistory}>
-          History <span aria-hidden="true">›</span>
-        </button>
+    <Pane label={label} onClose={close}>
+      {step === 'you' && (
+        <>
+          <h2><bdi>{clean(name)}</bdi></h2>
+          <button type="button" className="sw hb9" onClick={onHistory}>
+            History<span>{rounds !== null && `${rounds} ${rounds === 1 ? 'round' : 'rounds'}`}<NextIcon /></span>
+          </button>
+          <button type="button" className="sw hb9" onClick={() => setStep('rely')}>
+            Reliability<span>{score}<NextIcon /></span>
+          </button>
+          <button type="button" className="sw hb9" onClick={() => setStep('blocked')}>
+            Blocked<span>{blocked?.length}<NextIcon /></span>
+          </button>
+          <label className="sw">
+            Dark mode
+            <input type="checkbox" role="switch" checked={dark} onChange={(e) => setDark(e.target.checked)} />
+          </label>
+          <button type="button" className="qt" disabled={busy} onClick={() => act('/logout', {}, onSignOut)}>Log out</button>
+          <button type="button" className="qt" onClick={() => setStep('delete')}>Delete account</button>
+        </>
       )}
-      <div className="big">{score ?? '…'}</div>
-      <ul className="ru">
-        {RULES.map(([t, d]) => (
-          <li key={t}>
-            <span>{t}</span>
-            <b className={d.startsWith('+') ? 'up' : ''}>{d}</b>
-          </li>
-        ))}
-      </ul>
-      <p className="rec">Starts at 100. Below 60, one booking at a time.</p>
-      <label className="sw">
-        Dark mode
-        <input type="checkbox" role="switch" checked={dark} onChange={(e) => setDark(e.target.checked)} />
-      </label>
+      {step === 'rely' && (
+        <>
+          <h2>Reliability</h2>
+          <div className="big">{score ?? '…'}</div>
+          <ul className="ru">
+            {RULES.map(([t, d]) => (
+              <li key={t}>
+                <span>{t}</span>
+                <b className={d.startsWith('+') ? 'up' : ''}>{d}</b>
+              </li>
+            ))}
+          </ul>
+          <p className="rec">Starts at 100. Below 60, one booking at a time.</p>
+        </>
+      )}
+      {step === 'blocked' && (
+        <>
+          <h2>Blocked</h2>
+          {blocked?.length === 0 && <p className="mt">No one</p>}
+          <ul className="pe bk11">
+            {blocked?.map((p) => (
+              <li key={p.id}>
+                <Avatar who={1} name={p.name} />
+                <b><bdi>{clean(p.name)}</bdi></b>
+                <button type="button" className="b2" disabled={busy} onClick={() => act(`/people/${p.id}/unblock`, {}, loadBlocked)}>Unblock</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {step === 'delete' && (
+        <>
+          <h2>Delete your account?</h2>
+          <p className="mt">{'Erases your history, reliability and bookings\nThis can’t be undone'}</p>
+          <button type="button" className="b1" onClick={onClose}>Keep account</button>
+          <button type="button" className="b2 gl" disabled={busy} onClick={() => act('/me/delete', { confirm: true }, () => setStep('deleted'))}>Delete account</button>
+        </>
+      )}
+      {step === 'deleted' && (
+        <>
+          <h2>Account deleted</h2>
+          <button type="button" className="b1 r9" onClick={onSignOut}>Done</button>
+        </>
+      )}
+      {err && <p className="err" role="alert">{err}</p>}
     </Pane>
   )
+}
+
+// What you have booked or asked for: keep it, or let it go
+export function KeepPane({ title, text, drop, onDrop, onClose }: { title: string; text: ReactNode; drop: string; onDrop: () => void; onClose: () => void }) {
+  return (
+    <Pane label="Booking" onClose={onClose}>
+      <h2>{title}</h2>
+      <p className="mt">{text}</p>
+      <button type="button" className="b1" onClick={onClose}>Keep it</button>
+      <button type="button" className="b2 gl" onClick={onDrop}>{drop}</button>
+    </Pane>
+  )
+}
+
+// Hand the booking to the person's own calendar as an .ics file
+export function addToCalendar(title: string, startsAt: string, url: string) {
+  const at = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '')
+  const esc = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\s+/g, ' ')
+  const t = Date.parse(startsAt)
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CoStudy//EN', 'BEGIN:VEVENT',
+    `UID:${t}@costudy`, `DTSTAMP:${at(Date.now())}`, `DTSTART:${at(t)}`, `DTEND:${at(t + 3600000)}`,
+    `SUMMARY:${esc(title)}`, `URL:${url}`, 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }))
+  a.download = 'costudy.ics'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
 // Local day helpers: Today plus the next four days

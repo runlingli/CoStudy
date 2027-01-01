@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Shell, { useShell, type Viewer } from '../Shell'
 import { PersonPane } from './People'
+import { NextPane } from './Plans'
 import { Avatar, SCENE_ART, art, clean } from '../ui'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,6 +37,8 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState(false)
   const [person, setPerson] = useState(false)
+  const [next, setNext] = useState(false)
+  const [watch, setWatch] = useState<boolean | null>(null)
   const [tick, setTick] = useState(0)
   const [hot, setHot] = useState(-1) // scene highlighted while drawing one of two
   const [shown, setShown] = useState(-1) // scene shown full screen after the draw
@@ -190,17 +193,18 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   // ============ Waiting, both here, results ============
   const more = r.round + 1 < r.rounds
   const last = r.lastChapter
-  const img = ({ soon: 3, wait: 2, none: 2, both: 0, late: 2, done: 0, keep: 0, booked: 3, closed: 2, duel: 0 } as any)[k] ?? 2
+  const img = ({ soon: 3, wait: 2, none: 2, both: 0, late: 2, done: 0, keep: 0, booked: 3, closed: 2, bye: 2, duel: 0 } as any)[k] ?? 2
   const ct = `Chapter ${r.chapter + 1}, ${r.chapterTitle}`
   const big =
     ({
       booked: 'Booked',
       soon: 'Starts in 10 minutes',
-      wait: peer ? `Waiting for ${peer}` : 'Waiting for someone',
+      wait: peer ? `Waiting for ${peer}` : r.friend ? 'Invite a friend' : 'Waiting for someone',
       none: 'No one yet',
       both: 'You’re both here',
       late: 'They didn’t show up',
       closed: 'This room is closed',
+      bye: `${peer} has to go`,
       done: more ? `Round ${r.round + 1} of ${r.rounds} done` : last ? `All ${r.topic.chapters} chapters done` : `Chapter ${r.chapter + 1} done`,
       keep: `Waiting for ${peer}`,
       duel: 'Starting the duel',
@@ -208,6 +212,8 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   const sub =
     k === 'late'
       ? 'Your score stays the same'
+      : k === 'bye'
+        ? `Next, ${more ? r.chapterTitle : r.nextTitle}`
       : k === 'done' || k === 'keep'
         ? `${more ? r.chapterTitle : last ? r.topic.title : `Next, ${r.nextTitle}`}\nwith ${peer}`
         : `${r.topic.title}\n${ct}${r.rounds > 1 ? `\nRound ${r.round + 1} of ${r.rounds}` : ''}${peer && k !== 'wait' ? `\nwith ${peer}` : ''}`
@@ -233,7 +239,8 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
     both: ['Start reading', () => act('begin'), 0, 0],
     late: ['Play now', () => toTopic(), 'Pick a time', () => toTopic(1)],
     closed: ['Home', home, 0, 0],
-    done: last ? ['Home', () => leave(home), 0, 0] : ['Keep going', () => act('keep'), 'Stop here', () => leave(home)],
+    bye: ['Pick a time', () => setNext(true), 'Find someone else', () => nav(`/t/${r.topic.id}?c=${more ? r.chapter : r.chapter + 1}`)],
+    done: last ? ['Home', () => leave(home), 0, 0] : ['Keep going', () => act('keep'), 'Pick a time', () => setNext(true)],
     keep: [0, 0, 'Stop here', () => leave(home)],
     duel: [0, 0, 0, 0],
   }
@@ -275,13 +282,40 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
             </button>
           ) : null}
         </div>
+        {k === 'done' && !last && (
+          <button type="button" className="qt" onClick={() => leave(home)}>
+            Stop here
+          </button>
+        )}
+        {k === 'none' && !r.friend && me.mail && (
+          <button
+            type="button"
+            className="qt"
+            aria-pressed={watch ?? r.watching}
+            onClick={() => {
+              const on = !(watch ?? r.watching)
+              setWatch(on)
+              api('/watch', { topic: r.topic.id, chapter: r.chapter, on }).catch((e) => { setWatch(null); setErr(e.message) })
+            }}
+          >
+            {(watch ?? r.watching) ? 'We’ll email you' : 'Email me when someone comes'}
+          </button>
+        )}
         {r.peer && (
-          <button type="button" className="lk" onClick={() => setPerson(true)}>
+          <button type="button" className="qt" onClick={() => setPerson(true)}>
             Report or block
           </button>
         )}
         {err && <p className="err">{err}</p>}
       </div>
+      {next && r.peer && (
+        <NextPane
+          to={r.peer}
+          next={{ topic: r.topic.id, title: r.topic.title, chapter: more ? r.chapter : r.chapter + 1, chapterTitle: more ? r.chapterTitle : r.nextTitle }}
+          onSent={() => (k === 'done' ? leave(home) : home())}
+          onClose={() => setNext(false)}
+        />
+      )}
       {person && r.peer && (
         <PersonPane person={r.peer} onClose={() => setPerson(false)} onGone={home} />
       )}

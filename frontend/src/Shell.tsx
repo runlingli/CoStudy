@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from './api'
-import { Avatar, Logo, Pane, ScorePane, useDark } from './ui'
+import { api, clearToken } from './api'
+import { Avatar, Logo, Pane, YouPane, useDark } from './ui'
 
 export interface Viewer {
   id: number
@@ -87,7 +87,7 @@ export default function Shell({
                 Join
               </button>
             </form>
-            <button type="button" className="me" aria-label="Reliability" onClick={() => setScore(true)}>
+            <button type="button" className="me" aria-label="You" onClick={() => setScore(true)}>
               <Avatar who={0} name={me.username} cls="mea" />
             </button>
           </header>
@@ -110,7 +110,16 @@ export default function Shell({
             </button>
           </Pane>
         )}
-        {score && <ScorePane dark={dark} setDark={setDark} onClose={() => setScore(false)} onHistory={() => { setScore(false); nav('/history') }} />}
+        {score && (
+          <YouPane
+            name={me.username}
+            dark={dark}
+            setDark={setDark}
+            onClose={() => setScore(false)}
+            onHistory={() => { setScore(false); nav('/history') }}
+            onSignOut={() => { clearToken(); location.href = '/' }}
+          />
+        )}
       </div>
     </Ctx.Provider>
   )

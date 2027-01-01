@@ -88,7 +88,7 @@ test('a shared link: another time, then agreed, and a private room is booked', a
   const other = inHours(7)
   const back = await call(b.token, `/plans/${p.id}/times`, { token: p.token, times: [other], adult: true })
   assert.equal(back.myTurn, false)
-  assert.equal((await call(c.token, `/plans/link/${p.token}`)).status, 404, 'the link belongs to whoever answered')
+  assert.equal((await call(c.token, `/plans/link/${p.token}`)).status, 409, 'the link belongs to whoever answered')
   assert.ok(await mailed('to ann@example.com: bo suggested another time'))
 
   const mine = (await call(a.token, '/plans')).plans
@@ -175,14 +175,86 @@ test('blocking hides the two from each other, closes shared rooms and can be und
   assert.deepEqual((await call(a.token, '/people')).people.map((x) => x.name), ['hal'])
 })
 
-test('reports need a reason, reach the team, and can block too', async () => {
+test('reports need a reason, reach the team, and block too', async () => {
   const a = await signUp('jo'), b = await signUp('kit'), c = await signUp('lou')
   await friends(a, b)
   assert.equal((await call(a.token, `/people/${b.id}/report`, { reason: 'because' })).status, 400)
-  assert.equal((await call(c.token, `/people/${b.id}/report`, { reason: 'Cheating' })).status, 404)
-  assert.equal((await call(a.token, `/people/${b.id}/report`, { reason: 'Cheating', note: 'bots', block: true })).status, 200)
-  assert.ok(await mailed('to team@example.com: CoStudy report 1: Cheating'))
+  assert.equal((await call(c.token, `/people/${b.id}/report`, { reason: 'Left on purpose' })).status, 404)
+  assert.equal((await call(a.token, `/people/${b.id}/report`, { reason: 'Left on purpose', note: 'bots' })).status, 200)
+  assert.ok(await mailed('to team@example.com: CoStudy report 1: Left on purpose'))
   assert.equal((await call(a.token, '/people')).blocked.length, 1)
-  for (let i = 0; i < 9; i++) await call(a.token, `/people/${b.id}/report`, { reason: 'Cheating' })
-  assert.equal((await call(a.token, `/people/${b.id}/report`, { reason: 'Cheating' })).status, 429)
+  for (let i = 0; i < 9; i++) await call(a.token, `/people/${b.id}/report`, { reason: 'Left on purpose' })
+  assert.equal((await call(a.token, `/people/${b.id}/report`, { reason: 'Left on purpose' })).status, 429)
+})
+
+test('a room for a friend is never listed and opens by number only', async () => {
+  const a = await signUp('mo'), b = await signUp('nia')
+  const own = await call(a.token, '/rooms', { topic: OS, chapter: 5, friend: true })
+  assert.equal((await call(b.token, `/topics/${OS}`)).chapters[5].live, null)
+  assert.equal((await call(b.token, `/rooms/${own.id}/take`, {})).status, 404)
+  const other = await call(b.token, '/rooms', { topic: OS, chapter: 5 })
+  assert.notEqual(other.id, own.id)
+  await call(b.token, `/rooms/${other.id}/leave`, {})
+  const { code } = await call(a.token, `/rooms/${own.id}`)
+  assert.equal((await call(b.token, '/rooms/join', { code })).id, own.id)
+})
+
+test('after an agreement the link shows the booking to the two and a taken seat to others', async () => {
+  const a = await signUp('ora'), b = await signUp('pam'), c = await signUp('quin')
+  const p = await call(a.token, '/plans', { topic: OS, chapter: 0, times: [inHours(20)] })
+  await call(b.token, `/plans/${p.id}/times`, { token: p.token, times: [inHours(22), inHours(23)] })
+  const back = await call(a.token, `/plans/link/${p.token}`)
+  assert.equal(back.prev, p.times[0])
+  assert.equal(back.myTurn, true)
+  await call(a.token, `/plans/${p.id}/agree`, { time: back.times[1] })
+  for (const x of [a, b]) {
+    const v = await call(x.token, `/plans/link/${p.token}`)
+    assert.deepEqual([v.state, v.startsAt], ['agreed', back.times[1]])
+  }
+  assert.equal((await call(c.token, `/plans/link/${p.token}`)).error, 'This seat is taken')
+  const { rooms } = await call(b.token, '/rooms/mine')
+  await call(b.token, `/rooms/${rooms[0].id}/leave`, {})
+  assert.equal((await call(a.token, `/plans/link/${p.token}`)).error, 'This invite is gone')
+})
+
+test('watching a chapter mails once when a stranger opens a room there', async () => {
+  const a = await signUp('ray'), b = await signUp('sky')
+  const on = (x, v) => call(x.token, '/watch', { topic: OS, chapter: 6, on: v })
+  assert.equal((await call(a.token, '/watch', { topic: OS, chapter: 99, on: true })).status, 400)
+  await on(a, true)
+  assert.equal((await call(a.token, `/topics/${OS}`)).chapters[6].watching, true)
+  const count = () => log.split('to ray@example.com: Someone’s waiting').length - 1
+  const open = async (body) => {
+    const r = await call(b.token, '/rooms', { topic: OS, chapter: 6, ...body })
+    await call(b.token, `/rooms/${r.id}/leave`, {})
+  }
+  await open({ friend: true })
+  await open({ at: inHours(3) })
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(count(), 0, 'private and booked rooms do not count')
+  await open({})
+  assert.ok(await mailed('to ray@example.com: Someone’s waiting'))
+  await open({})
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(count(), 1)
+  await on(a, false)
+  assert.equal((await call(a.token, `/topics/${OS}`)).chapters[6].watching, false)
+})
+
+test('deleting an account frees the partner, signs out everywhere and lets the address start over', async () => {
+  const a = await signUp('tess'), b = await signUp('uma')
+  const room = await friends(a, b, 0.5)
+  await call(a.token, '/plans', { topic: OS, chapter: 1, to: b.id, times: [inHours(9)] })
+  assert.equal((await call(a.token, '/me/delete', {})).status, 400)
+  assert.equal((await call(a.token, '/me/delete', { confirm: true })).status, 200)
+  assert.equal((await call(a.token, '/me')).status, 401)
+  assert.ok(await mailed('to uma@example.com: tess cancelled'))
+  const r = await call(b.token, `/rooms/${room}`)
+  assert.equal(r.k, 'closed')
+  assert.match(r.peer.name, /^Deleted user /)
+  assert.deepEqual((await call(b.token, '/people')).people, [])
+  assert.deepEqual((await call(b.token, '/plans')).plans, [])
+  const again = await signUp('tess')
+  assert.notEqual(again.id, a.id)
+  assert.deepEqual((await call(again.token, '/rooms/mine')).rooms, [])
 })
