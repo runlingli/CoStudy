@@ -17,6 +17,11 @@ import {
 import { playRouter } from './play.js'
 import { roomsRouter } from './rooms.js'
 import { emailAuthRouter } from './email-auth.js'
+import { peopleRouter, isBlocked } from './people.js'
+import { plansRouter } from './plans.js'
+import { studyRouter } from './study.js'
+import { startReminders } from './reminders.js'
+import { validZone } from './mail.js'
 import { safeFetchText } from './safe-fetch.js'
 import { listPresets, importPreset } from './presets.js'
 
@@ -320,7 +325,7 @@ app.post('/api/logout', auth, (req, res) => {
 })
 
 app.get('/api/me', auth, (req, res) => {
-  const u = db.prepare('SELECT id,username,reliability,adult FROM users WHERE id=?').get(req.userId)
+  const u = db.prepare('SELECT id,username,reliability,adult,email IS NOT NULL AS mail FROM users WHERE id=?').get(req.userId)
   const p = myPartnership(req.userId)
   let partner = null
   if (p && p.status === 'active') {
@@ -340,6 +345,13 @@ app.get('/api/me', auth, (req, res) => {
     partner,
     points: p?.points ?? 0,
   })
+})
+
+// The browser's time zone, for the times in emails
+app.post('/api/me/tz', auth, (req, res) => {
+  if (!validZone(req.body?.tz)) return res.status(400).json({ error: 'Bad time zone' })
+  db.prepare('UPDATE users SET tz=? WHERE id=?').run(req.body.tz, req.userId)
+  res.json({ ok: true })
 })
 
 app.post('/api/partner/create', auth, (req, res) => {
@@ -375,7 +387,7 @@ app.post('/api/partner/join', auth, (req, res) => {
   const p = db
     .prepare("SELECT * FROM partnerships WHERE invite_code=? AND status='pending'")
     .get((code || '').toUpperCase())
-  if (!p) return res.status(400).json({ error: '邀请码无效' })
+  if (!p || isBlocked(p.user_a, req.userId)) return res.status(400).json({ error: '邀请码无效' })
   if (p.user_a === req.userId)
     return res.status(400).json({ error: '不能和自己绑定' })
   db.prepare("UPDATE partnerships SET user_b=?, status='active' WHERE id=?").run(
@@ -923,6 +935,9 @@ app.post('/api/jump/:reqId/cancel', auth, (req, res) => {
 app.use('/api', playRouter)
 app.use('/api', roomsRouter)
 app.use('/api', emailAuthRouter())
+app.use('/api', peopleRouter)
+app.use('/api', plansRouter)
+app.use('/api', studyRouter)
 
 // Turn any uncaught error into readable JSON and log the request context and stack
 app.use('/api', (err, req, res, _next) => {
@@ -938,6 +953,8 @@ if (existsSync(dist)) {
   app.use(express.static(dist))
   app.get('*', (_req, res) => res.sendFile(join(dist, 'index.html')))
 }
+
+startReminders()
 
 const PORT = process.env.PORT || 3000
 app.listen(PORT, '0.0.0.0', () => {

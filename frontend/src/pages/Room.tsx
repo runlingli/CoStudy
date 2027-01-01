@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Shell, { useShell, type Viewer } from '../Shell'
+import { PersonPane } from './People'
 import { Avatar, SCENE_ART, art, clean } from '../ui'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +35,7 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
   const [r, setR] = useState<any>(null)
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState(false)
+  const [person, setPerson] = useState(false)
   const [tick, setTick] = useState(0)
   const [hot, setHot] = useState(-1) // scene highlighted while drawing one of two
   const [shown, setShown] = useState(-1) // scene shown full screen after the draw
@@ -273,8 +275,16 @@ function RoomBody({ setMode }: { setMode: (m: string) => void }) {
             </button>
           ) : null}
         </div>
+        {r.peer && (
+          <button type="button" className="lk" onClick={() => setPerson(true)}>
+            Report or block
+          </button>
+        )}
         {err && <p className="err">{err}</p>}
       </div>
+      {person && r.peer && (
+        <PersonPane person={r.peer} onClose={() => setPerson(false)} onGone={home} />
+      )}
     </section>
   )
 }

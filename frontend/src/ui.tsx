@@ -173,6 +173,24 @@ export function nextDays(n = 5) {
   }
   return out
 }
+// Times on offer when booking, and the moment one falls on a given day
+export const HOURS = ['1:00 PM', '3:00 PM', '5:00 PM', '7:00 PM', '8:00 PM', '9:00 PM']
+export function atFor(dayOffset: number, label: string) {
+  const [hm, ap] = label.split(' ')
+  const [h, m] = hm.split(':').map(Number)
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayOffset, ap === 'PM' && h !== 12 ? h + 12 : h, m)
+}
+export const hoursOn = (dayOffset: number) =>
+  HOURS.filter((h) => dayOffset > 0 || atFor(0, h).getTime() > Date.now() + 15 * 60 * 1000)
+
+// 45 min, 2 h, 2 h 5 min
+export function spanOf(seconds: number) {
+  const min = Math.round(seconds / 60)
+  if (min < 1) return seconds > 0 ? '<1 min' : '0 min'
+  const h = Math.floor(min / 60)
+  return [h ? `${h} h` : '', min % 60 ? `${min % 60} min` : ''].filter(Boolean).join(' ')
+}
 export const timeOf = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 export function whenOf(iso: string) {

@@ -242,3 +242,76 @@ CREATE TABLE IF NOT EXISTS email_codes (
   sends INTEGER NOT NULL DEFAULT 1,
   window_start TEXT NOT NULL
 );`)
+
+// People: friends are people you finished a round or agreed a time with; blocks and reports sit beside them
+const hadFriends = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='friends'").get()
+db.exec(`
+CREATE TABLE IF NOT EXISTS friends (
+  user_id INTEGER NOT NULL,
+  other_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, other_id)      -- one row per direction
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  user_id INTEGER NOT NULL,
+  other_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, other_id)
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  other_id INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+`)
+// Only when the table is new, so a deleted friend does not come back on restart
+if (!hadFriends)
+  db.exec(`
+INSERT OR IGNORE INTO friends SELECT host_id, guest_id, MIN(created_at) FROM round_log WHERE guest_id IS NOT NULL GROUP BY host_id, guest_id;
+INSERT OR IGNORE INTO friends SELECT guest_id, host_id, MIN(created_at) FROM round_log WHERE guest_id IS NOT NULL GROUP BY guest_id, host_id;
+`)
+
+// Plans: one person asks another to study a chapter, they agree on a time, and that books a room
+db.exec(`
+CREATE TABLE IF NOT EXISTS plans (
+  id INTEGER PRIMARY KEY,
+  from_id INTEGER NOT NULL,
+  to_id INTEGER,                     -- null while a shared link has not been answered
+  token TEXT UNIQUE,                 -- only for plans shared as a link
+  topic_id TEXT NOT NULL,
+  chapter INTEGER NOT NULL,
+  times TEXT NOT NULL,               -- JSON array of ISO times on offer
+  turn_id INTEGER,                   -- who answers next; null while the link is open
+  status TEXT NOT NULL DEFAULT 'open', -- open | agreed | declined | cancelled
+  room_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS room_mail (
+  room_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT,
+  PRIMARY KEY (room_id, user_id)
+);
+`)
+tryExec('ALTER TABLE users ADD COLUMN tz TEXT')
+tryExec('ALTER TABLE rooms ADD COLUMN plan_id INTEGER') // set for rooms booked by a plan: never open to others
+
+// Study time: spans (ms since epoch) in which both people were in the room
+db.exec(`
+CREATE TABLE IF NOT EXISTS study_log (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  room_id INTEGER NOT NULL,
+  chapter INTEGER NOT NULL,
+  start_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS study_user ON study_log(user_id, last_at);
+`)
+tryExec('ALTER TABLE rooms ADD COLUMN host_seen INTEGER')
+tryExec('ALTER TABLE rooms ADD COLUMN guest_seen INTEGER')

@@ -1,5 +1,6 @@
 import express from 'express'
 import { db } from './db.js'
+import { isBlocked } from './people.js'
 import {
   now,
   auth,
@@ -43,6 +44,7 @@ playRouter.post('/pieces/:id/play', auth, async (req, res, next) => {
     const p = myPartnership(req.userId)
     if (!p || p.status !== 'active')
       return res.status(400).json({ error: '请先绑定固定搭档' })
+    if (isBlocked(p.user_a, p.user_b)) return res.status(403).json({ error: '暂时不能邀请对方' })
     const piece = db
       .prepare('SELECT * FROM pieces WHERE id=?')
       .get(req.params.id)

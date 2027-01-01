@@ -17,12 +17,13 @@ import Play from './pages/Play'
 import { HomePage, FieldPage, TopicPage } from './pages/Explore'
 import RoomPage from './pages/Room'
 import { HistoryPage } from './pages/History'
+import { PlanPage } from './pages/Plans'
 import { lazy, Suspense } from 'react'
 const DuelPage = lazy(() => import('./duel/Duel'))
 import './rooms.css'
 
 export interface Me {
-  user: { id: number; username: string; reliability?: number; adult?: number }
+  user: { id: number; username: string; reliability?: number; adult?: number; mail?: number }
   partnership: {
     id: number
     status: string
@@ -203,6 +204,7 @@ const viewer = (me: Me) => ({
   username: me.user.username,
   reliability: me.user.reliability ?? 100,
   adult: me.user.adult ?? 0,
+  mail: !!me.user.mail,
 })
 
 export default function App() {
@@ -217,7 +219,11 @@ export default function App() {
     }
     setLoading(true)
     api('/me')
-      .then((d) => setMe(d))
+      .then((d) => {
+        setMe(d)
+        // Emails show times in this browser's zone
+        api('/me/tz', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {})
+      })
       .catch(() => {
         clearToken()
         setMe(null)
@@ -240,6 +246,7 @@ export default function App() {
           <Route path="/f/:id" element={<FieldPage me={viewer(me)} />} />
           <Route path="/t/:id" element={<TopicPage me={viewer(me)} />} />
           <Route path="/room/:id" element={<RoomPage me={viewer(me)} />} />
+          <Route path="/plan/:token" element={<PlanPage me={viewer(me)} />} />
           <Route path="/history" element={<HistoryPage me={viewer(me)} />} />
           <Route path="/duel/:id" element={<Suspense fallback={null}><DuelPage /></Suspense>} />
           <Route path="*" element={<LibraryShell me={me} reload={reload} />} />

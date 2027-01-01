@@ -8,6 +8,7 @@ export interface Viewer {
   username: string
   reliability: number
   adult: number
+  mail: boolean
 }
 
 interface ShellCtx {
@@ -22,12 +23,10 @@ export const useShell = () => useContext(Ctx) as ShellCtx
 export default function Shell({
   me,
   mode,
-  showName,
   children,
 }: {
   me: Viewer
   mode: string
-  showName?: boolean
   children: ReactNode
 }) {
   const nav = useNavigate()
@@ -73,7 +72,7 @@ export default function Shell({
           <header className="hd">
             <button type="button" className="lg" aria-label="CoStudy home" onClick={() => nav('/')}>
               <Logo />
-              {showName && <span>CoStudy</span>}
+              <span>CoStudy</span>
             </button>
             <form className="rc" onSubmit={join}>
               <input

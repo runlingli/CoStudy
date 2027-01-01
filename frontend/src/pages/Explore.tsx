@@ -10,11 +10,14 @@ import {
   PlusIcon,
   SearchIcon,
   art,
+  atFor,
   clean,
+  hoursOn,
   nextDays,
   timeOf,
   whenOf,
 } from '../ui'
+import { PlanCards, PlanPane } from './Plans'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -121,6 +124,7 @@ function HomeBody() {
           </section>
         )
       })}
+      <PlanCards onBooked={loadMine} />
       <section className="he0">
         <img className="ha" src={A.hero} alt="" width={1240} height={860} />
         <div className="ht">
@@ -160,7 +164,7 @@ function HomeBody() {
 }
 export function HomePage({ me }: { me: Viewer }) {
   return (
-    <Shell me={me} mode="m-h" showName>
+    <Shell me={me} mode="m-h">
       <HomeBody />
     </Shell>
   )
@@ -210,16 +214,6 @@ export function FieldPage({ me }: { me: Viewer }) {
 }
 
 // ============ One topic: chapters on the left, when on the right ============
-const HOURS = ['1:00 PM', '3:00 PM', '5:00 PM', '7:00 PM', '8:00 PM', '9:00 PM']
-function atFor(dayOffset: number, label: string) {
-  const [hm, ap] = label.split(' ')
-  let [h] = hm.split(':').map(Number)
-  const m = Number(hm.split(':')[1])
-  if (ap === 'PM' && h !== 12) h += 12
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayOffset, h, m)
-}
-
 function TopicBody({ setMode }: { setMode: (m: string) => void }) {
   const { id } = useParams()
   const [sp, setSp] = useSearchParams()
@@ -230,6 +224,7 @@ function TopicBody({ setMode }: { setMode: (m: string) => void }) {
   const [rooms, setRooms] = useState<any[]>([])
   const [pane, setPane] = useState<null | { kind: 'now' } | { kind: 'book'; room: any | null }>(null)
   const [hour, setHour] = useState('7:00 PM')
+  const [invite, setInvite] = useState(false)
   const [age, setAge] = useState(false)
   const [err, setErr] = useState('')
   const [fieldTitle, setFieldTitle] = useState('Home')
@@ -314,7 +309,7 @@ function TopicBody({ setMode }: { setMode: (m: string) => void }) {
     }
   }
 
-  const hours = HOURS.filter((h) => day !== 0 || atFor(0, h).getTime() > Date.now() + 15 * 60 * 1000)
+  const hours = hoursOn(day)
   const rounds = ch ? plural(ch.rounds, 'round') : ''
 
   return (
@@ -419,9 +414,13 @@ function TopicBody({ setMode }: { setMode: (m: string) => void }) {
               </li>
             </ul>
           )}
+          <button type="button" className="lk" onClick={() => setInvite(true)}>
+            Invite a friend
+          </button>
         </section>
       </div>
 
+      {invite && <PlanPane topic={t.id} chapter={c} onClose={() => setInvite(false)} />}
       {pane && (
         <Pane label="Room" onClose={() => (setPane(null), setErr(''))}>
           <h2>
@@ -456,7 +455,7 @@ function TopicBody({ setMode }: { setMode: (m: string) => void }) {
               {!hours.length && <p className="mt">No times left today. Pick another day.</p>}
             </div>
           )}
-          {pane.kind === 'book' && <p className="rec">Reminder in the app 10 minutes before</p>}
+          {pane.kind === 'book' && <p className="rec">{me.mail ? 'We’ll email you 10 minutes before' : 'Reminder in the app 10 minutes before'}</p>}
           {!adult && (
             <label className="ag">
               <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} />

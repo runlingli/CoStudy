@@ -180,6 +180,15 @@ B:  POST /api/pieces/:id/skip/approve
 
 `server/presets/*.json` 是题目已出好的学习包（目前：数据结构入门、系统设计面试基础）。`GET /api/presets` 列出，`POST /api/presets/:id/import` 把它复制成这对搭档的一份普通资料（source_type=text，节直接是 parsed，第一节解锁）。导入页顶部显示这些包。新增一个包只要加一个 JSON 文件，`server/test/presets.test.js` 会校验格式。
 
+## 5.2 约时间、共学时长、联系人
+
+| 文件 | 做什么 |
+|---|---|
+| [server/plans.js](../server/plans.js) | 邀请好友或发链接，带 1 到 3 个时间；对方选一个、换时间或拒绝。选定后直接订好两人房间（`rooms.plan_id`），一方取消就关房，不对外开放 |
+| [server/reminders.js](../server/reminders.js) | 所有坐满两人的预约，开始前 10 分钟发邮件；已到场的不发，失败最多试 3 次 |
+| [server/study.js](../server/study.js) | 房间页和对决页轮询时记时长，只算两人都在的阅读、选场景、对决阶段；`GET /api/study` 按用户时区给出每天、每周和每次 |
+| [server/people.js](../server/people.js) | 好友（打完一局或约成一次就是）、删好友（双向）、拉黑（互相看不到，共同的房间关闭且不扣分）、举报 |
+
 ---
 
 ## 6. 状态机速查

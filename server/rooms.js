@@ -4,6 +4,9 @@ import express from 'express'
 import { db } from './db.js'
 import { auth, now } from './lib.js'
 import { loadPresets, importPreset } from './presets.js'
+import { befriend, isBlocked } from './people.js'
+import { touchStudy } from './study.js'
+import { mailTime, oneLine, sendMail } from './mail.js'
 
 export const roomsRouter = express.Router()
 
@@ -25,7 +28,7 @@ const NO_SHOW_MS = 10 * MIN // a booked partner this late counts as a no-show
 const LOW_SCORE = 60
 
 const topics = () => loadPresets().map((p) => ({ ...p, field: p.field || 'cs' }))
-const topicById = (id) => topics().find((t) => t.id === id)
+export const topicById = (id) => topics().find((t) => t.id === id)
 const ts = (s) => (s ? new Date(s).getTime() : 0)
 const user = (id) =>
   id ? db.prepare('SELECT id,username,reliability FROM users WHERE id=?').get(id) : null
@@ -60,25 +63,31 @@ function activeRooms(userId) {
     .all(userId, userId)
 }
 
+// Rooms hosted by someone you blocked, or who blocked you, stay out of sight (binds the user twice)
+const NOT_BLOCKED =
+  'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.other_id=host_id) OR (b.user_id=host_id AND b.other_id=?))'
+
 function liveRoom(topicId, chapter, excludeUser) {
   const since = new Date(Date.now() - SEEN_MS).toISOString()
   return db
     .prepare(
-      "SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NULL AND guest_id IS NULL AND stage='lobby' AND host_here>=? AND host_id!=? ORDER BY id LIMIT 1",
+      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NULL AND guest_id IS NULL AND stage='lobby' AND host_here>=? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY id LIMIT 1`,
     )
-    .get(topicId, chapter, since, excludeUser || 0)
+    .get(topicId, chapter, since, excludeUser || 0, excludeUser || 0, excludeUser || 0)
 }
 
 function bookedRooms(topicId, chapter, fromMs, toMs, excludeUser) {
   return db
     .prepare(
-      "SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NOT NULL AND guest_id IS NULL AND stage='lobby' AND starts_at>=? AND starts_at<? AND host_id!=? ORDER BY starts_at",
+      `SELECT * FROM rooms WHERE topic_id=? AND chapter=? AND starts_at IS NOT NULL AND guest_id IS NULL AND stage='lobby' AND starts_at>=? AND starts_at<? AND host_id!=? AND ${NOT_BLOCKED} ORDER BY starts_at`,
     )
     .all(
       topicId,
       chapter,
       new Date(fromMs).toISOString(),
       new Date(toMs).toISOString(),
+      excludeUser || 0,
+      excludeUser || 0,
       excludeUser || 0,
     )
 }
@@ -94,6 +103,18 @@ function pair(room) {
   importPreset(room.topic_id, pid, room.host_id)
   db.prepare("UPDATE progress SET state='available' WHERE partnership_id=?").run(pid)
   db.prepare('UPDATE rooms SET partnership_id=? WHERE id=?').run(pid, room.id)
+}
+
+// Book a room for two people who agreed on a time in a plan
+export function bookFor(plan, hostId, guestId, startsAt) {
+  const r = db
+    .prepare(
+      'INSERT INTO rooms(code,topic_id,chapter,starts_at,host_id,guest_id,plan_id,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    )
+    .run(freshCode(), plan.topic_id, plan.chapter, startsAt, hostId, guestId, plan.id, now())
+  const id = Number(r.lastInsertRowid)
+  pair(db.prepare('SELECT * FROM rooms WHERE id=?').get(id))
+  return id
 }
 
 // The piece (round) of the room's chapter, in the room's own pairing
@@ -175,7 +196,7 @@ function view(room, userId) {
     code: room.code,
     k,
     host,
-    peer: peer ? { name: peer.username, reliability: peer.reliability } : null,
+    peer: peer ? { id: peer.id, name: peer.username, reliability: peer.reliability } : null,
     topic: { id: topic.id, title: topic.title, field: topic.field, chapters: topic.chunks.length },
     chapter: room.chapter,
     chapterTitle: topic.chunks[room.chapter]?.title || '',
@@ -287,7 +308,7 @@ roomsRouter.get('/rooms/mine', auth, (req, res) => {
 })
 
 // ============ Create, take a seat, join by number ============
-function gate(req, res) {
+export function gate(req, res) {
   const u = db.prepare('SELECT adult,reliability FROM users WHERE id=?').get(req.userId)
   if (!u.adult) {
     if (req.body?.adult !== true) {
@@ -334,7 +355,7 @@ roomsRouter.post('/rooms', auth, (req, res) => {
 
 roomsRouter.post('/rooms/:id/take', auth, (req, res) => {
   const room = db.prepare('SELECT * FROM rooms WHERE id=?').get(req.params.id)
-  if (!room || room.stage !== 'lobby') return res.status(404).json({ error: 'This room is gone' })
+  if (!room || room.stage !== 'lobby' || isBlocked(room.host_id, req.userId)) return res.status(404).json({ error: 'This room is gone' })
   if (room.host_id === req.userId) return res.json({ id: room.id })
   if (room.guest_id) return res.status(409).json({ error: 'Someone just took this seat' })
   if (!gate(req, res)) return
@@ -352,7 +373,7 @@ roomsRouter.post('/rooms/join', auth, (req, res) => {
   const room = db
     .prepare("SELECT * FROM rooms WHERE code=? AND stage!='closed' ORDER BY id DESC LIMIT 1")
     .get(code)
-  if (!room) return res.status(404).json({ error: 'No room with that number' })
+  if (!room || isBlocked(room.host_id, req.userId)) return res.status(404).json({ error: 'No room with that number' })
   if (room.host_id === req.userId || room.guest_id === req.userId) return res.json({ id: room.id })
   if (room.guest_id || room.stage !== 'lobby')
     return res.status(409).json({ error: 'That room is full' })
@@ -370,6 +391,7 @@ roomsRouter.post('/rooms/join', auth, (req, res) => {
 roomsRouter.get('/rooms/:id', auth, (req, res) => {
   let room = mine(req, res)
   if (!room) return
+  touchStudy(room, req.userId)
   // Heartbeat for a host waiting in a live room, so the room shows as "here now"
   if (room.stage === 'lobby' && !room.starts_at && room.host_id === req.userId)
     db.prepare('UPDATE rooms SET host_here=? WHERE id=?').run(now(), room.id)
@@ -576,6 +598,7 @@ roomsRouter.get('/rooms/:id/play', auth, (req, res) => {
 roomsRouter.get('/rooms/:id/moves', auth, (req, res) => {
   const room = mine(req, res)
   if (!room) return
+  touchStudy(room, req.userId)
   const peer = room.host_id === req.userId ? room.guest_id : room.host_id
   const rows = db
     .prepare('SELECT k,v FROM duel_events WHERE room_id=? AND attempt=? AND user_id=?')
@@ -667,6 +690,7 @@ function logRound(r, a, b, pass) {
   db.prepare(
     'INSERT OR IGNORE INTO round_log(room_id,attempt,topic_id,chapter,host_id,guest_id,host_got,guest_got,host_score,guest_score,pass,qs,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
   ).run(r.id, attemptOf(r), r.topic_id, r.chapter, r.host_id, r.guest_id, JSON.stringify(a), JSON.stringify(b), sc(r.host_id), sc(r.guest_id), pass ? 1 : 0, JSON.stringify(qs), now())
+  befriend(r.host_id, r.guest_id)
 }
 
 // ============ History ============
@@ -697,7 +721,7 @@ roomsRouter.get('/history', auth, (req, res) => {
     const me = host ? r.host_score : r.guest_score, he = host ? r.guest_score : r.host_score
     return {
       id: r.id, room: r.room_id, topic: where[0], chapter: where[1],
-      peer: name(host ? r.guest_id : r.host_id), cells, me, he, pass: !!r.pass,
+      peer: name(host ? r.guest_id : r.host_id), peerId: host ? r.guest_id : r.host_id, cells, me, he, pass: !!r.pass,
       win: me != null && he != null ? (me > he ? 1 : me < he ? -1 : 0) : null,
       at: r.created_at,
     }
@@ -747,7 +771,17 @@ roomsRouter.post('/rooms/:id/leave', auth, (req, res) => {
   if (room.stage === 'lobby') {
     if (room.starts_at && room.guest_id && ts(room.starts_at) - Date.now() < 60 * MIN)
       adjustReliability(req.userId, room.id, -10, 'Cancel in the last hour')
-    if (!host) {
+    if (room.plan_id) {
+      // A planned room is for these two only, so it closes, and the other one hears about it
+      db.prepare("UPDATE rooms SET stage='closed', closed_reason='left' WHERE id=?").run(room.id)
+      const to = db.prepare('SELECT email,tz FROM users WHERE id=?').get(host ? room.guest_id : room.host_id)
+      if (to?.email)
+        sendMail({
+          to: to.email,
+          subject: `${oneLine(user(req.userId).username)} cancelled`,
+          text: `${mailTime(room.starts_at, to.tz)}\n${topicById(room.topic_id).title}, chapter ${room.chapter + 1}`,
+        }).catch((e) => console.error('[mail]', e.message))
+    } else if (!host) {
       // The guest steps out; the host keeps the room
       db.prepare('UPDATE rooms SET guest_id=NULL, guest_here=NULL, partnership_id=NULL WHERE id=?').run(room.id)
     } else {

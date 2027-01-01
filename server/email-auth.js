@@ -88,7 +88,7 @@ export function emailAuthRouter() {
       const salt = randomBytes(16).toString('hex')
       const pass = scryptSync(randomBytes(32).toString('hex'), salt, 64).toString('hex')
       const ins = db
-        .prepare('INSERT INTO users(username,pass_hash,salt,created_at,email) VALUES(?,?,?,?,?)')
+        .prepare('INSERT INTO users(username,pass_hash,salt,created_at,email,adult) VALUES(?,?,?,?,?,1)') // a code for a new address needs the 18+ box
         .run(row.name, pass, salt, now(), email)
       user = { id: ins.lastInsertRowid, username: row.name }
     }
