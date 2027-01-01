@@ -4,6 +4,7 @@ import './duel.css'
 import tpl from './template.html?raw'
 import { Component as Game, setData } from './engine.js'
 import { api } from '../api'
+import { SCENE_ART } from '../ui'
 
 Game.template = tpl
 
@@ -101,6 +102,7 @@ export default function DuelPage() {
       <Game
         ref={game}
         pk={PACKS[p.scene ?? 4] || 'stars'}
+        art={SCENE_ART[p.scene ?? 4]}
         side={p.side}
         fails={p.fails}
         keep={p.keep}
